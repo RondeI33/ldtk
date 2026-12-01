@@ -21,12 +21,14 @@ permissions:
 jobs:
   notify:
     name: Announce verified existing Smartive release on Slack
-    # The push trigger is a one-time v1.0.40 backfill. A later edit of this
-    # workflow must NOT post the old announcement again by accident.
+    # Push backfills require an explicit release-specific commit marker.
+    # Ordinary workflow edits must never resend an old announcement.
     if: >-
       github.ref == 'refs/heads/master' &&
       (github.event_name == 'workflow_dispatch' ||
-       (github.event_name == 'push' && contains(github.event.head_commit.message, '[slack-v1.0.40-backfill]')))
+       (github.event_name == 'push' &&
+        (contains(github.event.head_commit.message, '[slack-v1.0.40-backfill]') ||
+         contains(github.event.head_commit.message, '[slack-v1.0.44-backfill]'))))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +37,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-          SMARTIVE_TAG: ${{ github.event_name == 'push' && 'v1.0.40' || inputs.release_tag }}
+          SMARTIVE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || (contains(github.event.head_commit.message, '[slack-v1.0.44-backfill]') && 'v1.0.44' || 'v1.0.40') }}
         run: |
           set -euo pipefail
           bash app/scripts/notify-smartive-release-slack.sh "$SMARTIVE_TAG"

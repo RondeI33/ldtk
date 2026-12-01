@@ -234,9 +234,20 @@ class WorldPanel extends ui.modal.Panel {
 	}
 
 
+	/** Measure this instance rather than a stale, closing DOM wrapper. */
+	public function getPanelWidth():Float return jWrapper.outerWidth();
+
 	override function onClose() {
 		super.onClose();
 		editor.setWorldMode(false);
+	}
+
+	override function doCloseAnimation() {
+		// Switching world/level views is immediate. A width animation on
+		// an old panel can cover the toolbar during rapid zoom transitions.
+		jModalAndMask.hide();
+		jWrapper.css("pointer-events","none");
+		destroy();
 	}
 
 	override function update() {

@@ -1930,6 +1930,13 @@ class Editor extends Page {
 		selectionTool.clear();
 		curWorld.reorganizeWorld();
 		curLevel.invalidateCachedError();
+
+		// Close any old WorldPanel while still in Level View. Its onClose()
+		// calls setWorldMode(false), which must not revert a new entry.
+		if( v ) {
+			var previous = ui.Modal.getFirst(ui.modal.panel.WorldPanel);
+			if( previous!=null ) previous.close();
+		}
 		worldMode = v;
 		ge.emit( WorldMode(worldMode) );
 		if( worldMode ) {
@@ -1940,18 +1947,20 @@ class Editor extends Page {
 			new ui.modal.panel.WorldPanel();
 		}
 		else {
+			// Do not defer closure to WorldPanel.update(): rapid wheel
+			// transitions can otherwise leave the previous panel active.
+			var panel = ui.Modal.getFirst(ui.modal.panel.WorldPanel);
+			if( panel!=null ) panel.close();
 			jPage.removeClass("worldMode");
 			updateLayerList();
 		}
 
-		// Offset editing options & world layers
+		// Use the active panel instance, never the first matching DOM
+		// wrapper: closing panels may still await process collection.
 		var jFloatingOptions = jPage.find("#editingOptions, #worldDepths");
-		if( !worldMode )
-			jFloatingOptions.css("margin-left", 0);
-		else {
-			var m = App.ME.jBody.find(".worldPanel>.wrapper").outerWidth() - jMainPanel.outerWidth();
-			jFloatingOptions.css("margin-left", m+"px");
-		}
+		var panel = worldMode ? ui.Modal.getFirst(ui.modal.panel.WorldPanel) : null;
+		var m = panel==null ? 0. : Math.max(0, panel.getPanelWidth()-jMainPanel.outerWidth());
+		jFloatingOptions.css("margin-left", m+"px");
 
 		camera.onWorldModeChange(worldMode, usedMouseWheel);
 	}

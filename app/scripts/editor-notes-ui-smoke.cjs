@@ -29,7 +29,14 @@ async function run(win){
  const file=path.join(tmp,'notes.ldtk');
  await ev('cameraPreviewFixture.setup('+JSON.stringify(file)+')');
  const ed='cameraPreviewFixture.editor()',notes=()=>ev(ed+'.project.editorNotes.list('+ed+'.curWorldIid)');
- const point=selector=>until('(()=>{const e=document.querySelector('+JSON.stringify(selector)+');if(!e)return null;const r=e.getBoundingClientRect(),x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);return r.width>0&&r.height>0&&e.contains(document.elementFromPoint(x,y))?{x,y}:null})()','Control not visible or covered: '+selector);
+ const point=async selector=>{
+  try{
+   return await until('(()=>{const e=document.querySelector('+JSON.stringify(selector)+');if(!e)return null;const r=e.getBoundingClientRect(),x=Math.round(r.left+r.width/2),y=Math.round(r.top+r.height/2);return r.width>0&&r.height>0&&e.contains(document.elementFromPoint(x,y))?{x,y}:null})()','Control not visible or covered: '+selector);
+  }catch(error){
+   const details=await ev('(()=>{const e=document.querySelector('+JSON.stringify(selector)+');if(!e)return {missing:true};const r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return {rect:r.toJSON(),hit:hit?.outerHTML.slice(0,400),worldMode:'+ed+'.worldMode,panels:[...document.querySelectorAll(".worldPanel>.wrapper")].map(p=>({rect:p.getBoundingClientRect().toJSON(),display:getComputedStyle(p.parentElement).display})),toolbar:document.getElementById("editingOptions").getBoundingClientRect().toJSON()}})()');
+   throw Error(error.message+' '+JSON.stringify(details));
+  }
+ };
  const move=async p=>{win.webContents.sendInputEvent({type:'mouseMove',...p});await frame();};
  const click=async p=>{await move(p);win.webContents.sendInputEvent({type:'mouseDown',...p,button:'left',clickCount:1});await frame(1);win.webContents.sendInputEvent({type:'mouseUp',...p,button:'left',clickCount:1});await frame(2);};
  const clickSelector=async s=>click(await point(s));
@@ -103,7 +110,14 @@ async function run(win){
  assert.equal(await ev('document.querySelector("li.addEditorNote").getAttribute("aria-disabled")'),'true');
  await ev(ed+'.setWorldMode(false,true)');await frame(3);
  assert.notEqual(await ev('getComputedStyle(document.getElementById("editorNotesOverlay")).display'),'none','Notes should return in Level View');
- await ev('(()=>{const e='+ed+';e.setWorldMode(true,true);e.camera.setWorldPos(-800,-600);e.camera.setZoom(0.8);e.camera.cancelAllAutoMovements();return true})()');await frame();
+ // Exercise the wheel-transition race without waiting for an old panel's
+ // animation or next update. Every new World View must own one active panel.
+ await ev('(()=>{const e='+ed+';for(let i=0;i<5;i++){e.setWorldMode(true,true);e.setWorldMode(false,true);}e.setWorldMode(true,true);e.camera.setWorldPos(-800,-600);e.camera.setZoom(0.8);e.camera.cancelAllAutoMovements();return true})()');await frame(3);
+ assert.equal(await ev(ed+'.worldMode'),true,'Rapid re-entry closed the new World View');
+ const panels=await ev('([...document.querySelectorAll(".worldPanel")].filter(p=>getComputedStyle(p).display!=="none").length)');
+ assert.equal(panels,1,'Expected one visible WorldPanel after rapid transitions');
+ const toolbarClear=await ev('(()=>{const t=document.getElementById("editingOptions").getBoundingClientRect();const p=[...document.querySelectorAll(".worldPanel>.wrapper")].find(p=>getComputedStyle(p.parentElement).display!=="none");return !!p&&t.left>=p.getBoundingClientRect().right-1})()');
+ assert(toolbarClear,'World toolbar is under the active panel');
  await clickSelector('li.showEditorNotesInWorld');assert.equal(await ev('document.querySelector("li.showEditorNotesInWorld").getAttribute("aria-pressed")'),'true');
  assert.notEqual(await ev('getComputedStyle(document.getElementById("editorNotesOverlay")).display'),'none');
  await clickSelector('li.showEditorNotes');assert.equal(await ev('getComputedStyle(document.getElementById("editorNotesOverlay")).display'),'none');

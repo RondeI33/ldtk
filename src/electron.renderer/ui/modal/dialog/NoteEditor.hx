@@ -16,13 +16,32 @@ class NoteEditor extends ui.modal.Dialog {
 		var background = new J('<input class="noteBackgroundEnabled" type="checkbox"/>').prop("checked",draft.backgroundEnabled);
 		new J('<label/>').text("Background").prepend(background).appendTo(row);
 		var color = new J('<input class="noteBackgroundColor" type="color" aria-label="Background color"/>').val(draft.backgroundColor).appendTo(row);
-		color.prop("disabled",!draft.backgroundEnabled);
-		background.on("change",_->color.prop("disabled",!background.prop("checked")));
+		var alpha:Float = draft.backgroundAlpha==null ? 1. : draft.backgroundAlpha;
+		var alphaRow = new J('<div class="noteOpacityRow"/>').appendTo(jForm);
+		var alphaLabel = new J('<label/>').text("Background opacity").appendTo(alphaRow);
+		var opacity = new J('<input type="range" min="0" max="100" step="1" class="noteBackgroundOpacity" aria-label="Background opacity"/>').val(Std.string(Math.round(alpha*100))).appendTo(alphaLabel);
+		var percentage = new J('<output class="noteOpacityValue"/>').appendTo(alphaRow);
+		var swatch = new J('<div class="noteOpacitySwatch"><span/></div>').appendTo(alphaRow).find("span");
+		function updateBackground() {
+			var enabled:Bool = background.prop("checked");
+			color.prop("disabled",!enabled);
+			opacity.prop("disabled",!enabled);
+			var pct = Std.parseInt(Std.string(opacity.val()));
+			if( pct==null ) pct=100;
+			percentage.text(pct+"%");
+			swatch.css("background-color",enabled ? Std.string(color.val())+StringTools.hex(Math.round(pct*255/100),2) : "transparent");
+		}
+		background.on("change",_->updateBackground());
+		color.on("input change",_->updateBackground());
+		opacity.on("input change",_->updateBackground());
+		updateBackground();
 		addButton("Save","confirm noteSave",()->{
 			draft.title = Std.string(title.val());
 			draft.text = Std.string(body.val());
 			draft.backgroundEnabled = background.prop("checked");
 			draft.backgroundColor = Std.string(color.val());
+			var pct = Std.parseInt(Std.string(opacity.val()));
+			draft.backgroundAlpha = pct==null ? alpha : pct/100.;
 			result = draft;
 			close();
 		});

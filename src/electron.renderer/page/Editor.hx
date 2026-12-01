@@ -1967,6 +1967,7 @@ class Editor extends Page {
 
 	public function setSingleLayerMode(v:Bool) {
 		settings.v.singleLayerMode = v;
+		if( v && notesController!=null ) notesController.reset();
 		App.ME.settings.save();
 		levelRender.applyAllLayersVisibility();
 		levelRender.invalidateUiAndBg();

@@ -1,3 +1,13 @@
+# 1.0.44
+
+## Editor notes: compact controls and visibility
+
+- Add an independent 0–100% background-opacity slider and live color/opacity swatch. Text remains fully opaque; disabling the background retains the selected alpha. Existing notes without alpha remain opaque and compatible.
+- Collapse notes to one 24 × 22 screen-pixel expand button. Keep the title in its tooltip and restore the original size/content when expanded. New expanded notes have smaller defaults and a lower maximum display scale.
+- Make notes non-interactive in Single Layer Mode, clearing note selection and passing input through to the active layer.
+- Hide notes in World View by default. Add a per-project, local Visible in World View toggle in Visuals; returning to Level View restores normal visibility.
+- Extend model, native Electron and legacy compatibility regressions for alpha, compact geometry and view/input behavior.
+
 # 1.0.43
 
 ## World editor notes

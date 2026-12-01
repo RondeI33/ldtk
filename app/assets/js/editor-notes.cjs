@@ -1,23 +1,27 @@
 'use strict';
 module.exports = (function notesModule(){
   'use strict';
-  const VERSION=1, LIMIT=30, MIN_W=120, MIN_H=64, MAX_SIZE=4096, HEADER=28;
+  const VERSION=1, LIMIT=30, MIN_W=120, MIN_H=64, MAX_SIZE=4096, COLLAPSED_W=24, COLLAPSED_H=22;
   const clone=v=>v===undefined?undefined:JSON.parse(JSON.stringify(v));
   const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
   const own=(o,k)=>object(o)&&Object.prototype.hasOwnProperty.call(o,k);
   const key=k=>typeof k==='string'&&k.length>0&&k.length<=128&&!['__proto__','constructor','prototype'].includes(k);
   const color=v=>typeof v==='string'&&/^#[a-f0-9]{6}$/i.test(v);
   const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+  const validAlpha=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1;
+  const backgroundAlpha=n=>own(n,'backgroundAlpha')?n.backgroundAlpha:1;
+  const withAlpha=(iid,n)=>({...clone(n),backgroundAlpha:backgroundAlpha(n),iid});
   const validNote=n=>object(n)&&Number.isFinite(n.x)&&Number.isFinite(n.y)&&
     Number.isFinite(n.width)&&n.width>0&&n.width<=MAX_SIZE&&Number.isFinite(n.height)&&n.height>0&&n.height<=MAX_SIZE&&
     typeof n.title==='string'&&typeof n.text==='string'&&typeof n.collapsed==='boolean'&&
-    typeof n.backgroundEnabled==='boolean'&&color(n.backgroundColor);
+    typeof n.backgroundEnabled==='boolean'&&color(n.backgroundColor)&&
+    (!own(n,'backgroundAlpha')||validAlpha(n.backgroundAlpha));
   function validSection(s){
     return object(s)&&s.version===VERSION&&object(s.worlds)&&Object.entries(s.worlds).every(([wid,w])=>
       key(wid)&&object(w)&&object(w.notes)&&Object.entries(w.notes).every(([id,n])=>key(id)&&validNote(n)));
   }
   function newNote(iid,x,y){
-    return {iid,x,y,width:240,height:140,title:'Note',text:'',collapsed:false,backgroundEnabled:true,backgroundColor:'#FFE08A'};
+    return {iid,x,y,width:200,height:112,title:'Note',text:'',collapsed:false,backgroundEnabled:true,backgroundColor:'#FFE08A',backgroundAlpha:1};
   }
   function normalized(n){
     if(!validNote(n)||!key(n.iid))throw Error('Invalid editor note');
@@ -70,8 +74,8 @@ module.exports = (function notesModule(){
       isDirty(){return dirty;},
       isBlocked(){return blocked;},
       revision(){return revision;},
-      list(wid){return blocked?[]:Object.entries(notes(wid)).map(([iid,n])=>({...clone(n),iid}));},
-      get(wid,id){return blocked||!own(notes(wid),id)?null:{...clone(notes(wid)[id]),iid:id};},
+      list(wid){return blocked?[]:Object.entries(notes(wid)).map(([iid,n])=>withAlpha(iid,n));},
+      get(wid,id){return blocked||!own(notes(wid),id)?null:withAlpha(id,notes(wid)[id]);},
       commit(wid,id,next){
         if(blocked||!key(wid)||!key(id))return false;
         const before=clone(notes(wid)),after=clone(before);
@@ -79,6 +83,10 @@ module.exports = (function notesModule(){
         else {
           if(next.iid!==id)return false;
           const n=normalized(next);
+          // Version 1 notes without alpha remain byte-for-byte unchanged on
+          // ordinary reads, saves and no-op edits. Missing alpha means opaque.
+          if(own(before,id)&&!own(before[id],'backgroundAlpha')&&n.backgroundAlpha===1)
+            delete n.backgroundAlpha;
           after[id]={...(own(before,id)?before[id]:{}),...n};
         }
         if(equal(before,after))return false;
@@ -112,7 +120,18 @@ module.exports = (function notesModule(){
     return {x:(x*view.ratio/view.scale-view.originX)/view.zoom,
       y:(y*view.ratio/view.scale-view.originY)/view.zoom};
   }
-  function cardScale(view){return clamp(view.zoom*view.scale/view.ratio,0.65,2.5);}
+  function cardScale(view){return clamp(view.zoom*view.scale/view.ratio,0.65,1.75);}
+  // The collapsed representation is a constant-size button, not a scaled header.
+  function cardGeometry(view,n){
+    if(n.collapsed)return {width:COLLAPSED_W,height:COLLAPSED_H,scale:1};
+    return {width:Math.max(MIN_W,n.width),height:Math.max(MIN_H,n.height),scale:cardScale(view)};
+  }
+  function backgroundStyle(n){
+    const a=n.backgroundEnabled?backgroundAlpha(n):0;
+    const rgb=parseInt(n.backgroundColor.slice(1),16),r=rgb>>16&255,g=rgb>>8&255,b=rgb&255;
+    return {css:'rgba('+r+','+g+','+b+','+a+')',alpha:a,
+      darkText:a>=0.65&&((r*299+g*587+b*114)/1000>145)};
+  }
   function createController(host){
     const layer=document.createElement('div');layer.id='editorNotesOverlay';
     document.querySelector('#page').prepend(layer);
@@ -122,7 +141,7 @@ module.exports = (function notesModule(){
     const canvas=()=>document.getElementById('webgl');
     const context=()=>host.context();
     const current=()=>{const c=context();return c&&c.store===store&&c.world===world?c:null;};
-    const canEdit=()=>{const c=current();return !!(c&&c.editable&&!store.isBlocked());};
+    const canEdit=()=>{const c=current();return !!(c&&c.visible&&c.editable&&!store.isBlocked());};
     function syncContext(){
       const c=context();
       const nextStore=c?.store||null,nextWorld=c?.world||null;
@@ -148,7 +167,7 @@ module.exports = (function notesModule(){
         if(disposed||editing!==token)return;
         editing=null;
         const c=syncContext();
-        if(!c||store!==token.store||world!==token.world||c.readOnly)return;
+        if(!c||store!==token.store||world!==token.world||c.readOnly||!c.visible)return;
         if(result!==null&&result!==undefined){select(note.iid);commit(note.iid,result);}
         else if(isNew)clearSelection();
         host.refreshControls();
@@ -161,7 +180,9 @@ module.exports = (function notesModule(){
     function toggleCollapsed(id){
       if(!canEdit())return;
       const note=store.get(world,id);if(!note)return;select(id);
-      note.collapsed=!note.collapsed;commit(id,note);
+      note.collapsed=!note.collapsed;
+      if(note.collapsed){selected=null;for(const c of cards.values())c.el.classList.remove('selected');}
+      commit(id,note);
     }
     function button(label,title,action){
       const b=document.createElement('button');b.type='button';b.textContent=label;b.title=title;b.setAttribute('aria-label',title);
@@ -169,24 +190,25 @@ module.exports = (function notesModule(){
       b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();action();});
       return b;
     }
+    function cardIsCollapsed(id){return !!cards.get(id)?.note?.collapsed;}
     function makeCard(id){
       const el=document.createElement('article');el.className='editor-note';el.dataset.noteIid=id;
       const head=document.createElement('div');head.className='editor-note-header';
       const title=document.createElement('span');title.className='editor-note-title';head.append(title);
-      const collapse=button('−','Collapse note',()=>toggleCollapsed(id));
+      const collapse=button('−','Collapse note',()=>toggleCollapsed(id));collapse.className='editor-note-collapse';
       const pencil=button('✎','Edit note',()=>{if(canEdit()){select(id);const n=store.get(world,id);if(n)edit(n);}});
       const del=button('×','Delete note',()=>remove(id));
       head.append(collapse,pencil,del);
       const body=document.createElement('div');body.className='editor-note-text';
       const resize=document.createElement('div');resize.className='editor-note-resize';resize.title='Resize note';
       el.append(head,body,resize);layer.append(el);
-      head.addEventListener('pointerdown',e=>startGesture(e,id,'drag',head));
+      head.addEventListener('pointerdown',e=>{if(!cardIsCollapsed(id))startGesture(e,id,'drag',head);});
       resize.addEventListener('pointerdown',e=>startGesture(e,id,'resize',resize));
       body.addEventListener('pointerdown',e=>{
         if(e.button===1){startGesture(e,id,'pan',body);return;}
         if(e.button===0&&canEdit()){select(id);e.stopPropagation();}
       });
-      head.addEventListener('dblclick',e=>{if(!e.target.closest('button')&&canEdit()){const n=store.get(world,id);if(n)edit(n);}});
+      head.addEventListener('dblclick',e=>{if(!cardIsCollapsed(id)&&!e.target.closest('button')&&canEdit()){const n=store.get(world,id);if(n)edit(n);}});
       el.addEventListener('contextmenu',e=>e.preventDefault());
       el.addEventListener('wheel',e=>{
         if(e.target.closest('.editor-note-text')&&body.scrollHeight>body.clientHeight&&!e.ctrlKey)return;
@@ -205,22 +227,26 @@ module.exports = (function notesModule(){
       card.note=n;
       card.title.textContent=n.title||'Note';card.title.title=n.title||'Note';card.body.textContent=n.text;
       card.el.classList.toggle('collapsed',n.collapsed);
-      card.el.classList.toggle('no-background',!n.backgroundEnabled);
-      card.el.classList.toggle('selected',selected===n.iid);
-      card.el.style.setProperty('--note-bg',n.backgroundColor);
-      const rgb=parseInt(n.backgroundColor.slice(1),16);
-      const light=((rgb>>16&255)*299+(rgb>>8&255)*587+(rgb&255)*114)/1000>145;
-      card.el.style.setProperty('--note-fg',n.backgroundEnabled?(light?'#151922':'#fff'):'#fff');
-      card.el.style.width=Math.max(MIN_W,n.width)+'px';
-      card.el.style.height=(n.collapsed?HEADER:Math.max(MIN_H,n.height))+'px';
+      const bg=backgroundStyle(n);
+      card.el.classList.toggle('no-background',bg.alpha===0);
+      card.el.classList.toggle('translucent',bg.alpha<0.65);
+      card.el.classList.toggle('selected',selected===n.iid&&!n.collapsed);
+      card.el.style.setProperty('--note-bg',bg.css);
+      card.el.style.setProperty('--note-fg',bg.darkText?'#151922':'#fff');
+      card.el.style.setProperty('--note-header-alpha',String(bg.alpha*0.12));
+      const g=cardGeometry({zoom:1,scale:1,ratio:1},n);
+      card.el.style.width=g.width+'px';
+      card.el.style.height=g.height+'px';
       card.collapse.textContent=n.collapsed?'+':'−';
-      card.collapse.title=n.collapsed?'Expand note':'Collapse note';card.collapse.setAttribute('aria-label',card.collapse.title);
+      card.collapse.title=n.collapsed?(n.title||'Note')+' — Expand note':'Collapse note';
+      card.collapse.setAttribute('aria-label',n.collapsed?'Expand note':'Collapse note');
+      card.title.hidden=n.collapsed;card.pencil.hidden=n.collapsed;card.del.hidden=n.collapsed;
       for(const b of [card.collapse,card.pencil,card.del])b.disabled=readOnly;
       card.resize.hidden=readOnly||n.collapsed;
     }
     function position(card,n,c){
-      const p=projectPoint(c.view,n.x,n.y),s=cardScale(c.view);
-      const w=Math.max(MIN_W,n.width)*s,h=(n.collapsed?HEADER:Math.max(MIN_H,n.height))*s;
+      const p=projectPoint(c.view,n.x,n.y),g=cardGeometry(c.view,n),s=g.scale;
+      const w=g.width*s,h=g.height*s;
       card.el.style.display=p.x+w<0||p.y+h<0||p.x>c.view.width||p.y>c.view.height?'none':'';
       card.el.style.transform='translate('+p.x+'px,'+p.y+'px) scale('+s+')';
     }
@@ -229,12 +255,16 @@ module.exports = (function notesModule(){
       const c=syncContext(),v=c?.view;
       const visible=!!(c&&store&&world&&v&&c.visible&&v.zoom>0&&v.width>0&&v.height>0);
       const display=visible?'':'none';if(layer.style.display!==display)layer.style.display=display;
-      if(!visible){if(gesture)cancel();return;}
+      if(!visible||c.notesLocked){
+        if(gesture||placing)cancel();
+        if(active)clearSelection();
+        if(!visible)return;
+      }
       const bounds=[v.left,v.top,v.width,v.height].join(':');
       if(bounds!==lastBounds){
         layer.style.left=v.left+'px';layer.style.top=v.top+'px';layer.style.width=v.width+'px';layer.style.height=v.height+'px';lastBounds=bounds;
       }
-      layer.classList.toggle('passthrough',!c.interactive||c.space||placing);
+      layer.classList.toggle('passthrough',!c.interactive||c.notesLocked||c.space||placing);
       const rev=store.revision(),flag=String(c.readOnly||store.isBlocked());
       const changed=rev!==lastRevision||flag!==lastContext;
       if(changed){
@@ -263,7 +293,7 @@ module.exports = (function notesModule(){
       if(kind!=='pan')select(id);
       const r=canvas().getBoundingClientRect();
       gesture={id,kind,target,pointer:e.pointerId,x:e.clientX,y:e.clientY,
-        origin:worldPoint(c.view,e.clientX-r.left,e.clientY-r.top),displayScale:cardScale(c.view),note,draft:clone(note),
+        origin:worldPoint(c.view,e.clientX-r.left,e.clientY-r.top),displayScale:cardGeometry(c.view,note).scale,note,draft:clone(note),
         cameraX:c.view.cameraX,cameraY:c.view.cameraY,worldScale:c.view.zoom*c.view.scale/c.view.ratio};
       try{target.setPointerCapture(e.pointerId);}catch(_){gesture=null;return;}
       host.cancelCamera();host.refreshControls();
@@ -271,6 +301,7 @@ module.exports = (function notesModule(){
     function moveGesture(e){
       const g=gesture,c=current();if(!g||g.pointer!==e.pointerId||!c)return;
       e.preventDefault();e.stopPropagation();
+      if(!c.visible||c.notesLocked){cancel();return;}
       if(g.kind==='pan'){host.pan(g.cameraX-(e.clientX-g.x)/g.worldScale,g.cameraY-(e.clientY-g.y)/g.worldScale);return;}
       if(!canEdit()){cancel();return;}
       if(g.kind==='drag'){
@@ -310,7 +341,7 @@ module.exports = (function notesModule(){
       },
       isPlacing(){return placing;},
       isGesturing(){return !!gesture;},
-      hasContext(){return active;},
+      hasContext(){const c=current();return !!(active&&c&&c.visible&&!c.notesLocked);},
       onCanvasDown(button,x,y,panning){
         syncContext();
         if(panning)return false;
@@ -329,14 +360,14 @@ module.exports = (function notesModule(){
         if(active&&!editing){clearSelection();return true;}
         return false;
       },
-      deleteSelected(){if(active){if(selected)remove(selected);return true;}return false;},
-      undo(){if(!active)return false;if(canEdit()&&!gesture&&!editing)finishChange(store.undo(world));return true;},
-      redo(){if(!active)return false;if(canEdit()&&!gesture&&!editing)finishChange(store.redo(world));return true;},
+      deleteSelected(){if(api.hasContext()){if(selected)remove(selected);return true;}return false;},
+      undo(){if(!api.hasContext())return false;if(canEdit()&&!gesture&&!editing)finishChange(store.undo(world));return true;},
+      redo(){if(!api.hasContext())return false;if(canEdit()&&!gesture&&!editing)finishChange(store.redo(world));return true;},
       worldRemoved(wid){if(store&&store.removeWorld(wid)){lastRevision=-1;refresh();}},
       isEditing(){return !!editing;},
       dispose(){disposed=true;const g=gesture;gesture=null;if(g)release(g);clearCards();layer.remove();editing=null;}
     };
     return api;
   }
-  return {createStore,newNote,validSection,projectPoint,worldPoint,cardScale,createController};
+  return {createStore,newNote,validSection,projectPoint,worldPoint,cardScale,cardGeometry,backgroundStyle,createController};
 })();

@@ -1,11 +1,11 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {createStore,newNote,validSection,projectPoint,worldPoint,cardScale}=require('../assets/js/editor-notes.cjs');
+const {createStore,newNote,validSection,projectPoint,worldPoint,cardScale,cardGeometry,backgroundStyle}=require('../assets/js/editor-notes.cjs');
 test('world notes create, update, collapse, remove and round-trip without leaking between worlds',()=>{
  const s=createStore();assert(s.load(false,null));
  const n=newNote('note-1',-160,240);n.text='Zażółć\n<literal>';
  assert(s.commit('world-a',n.iid,n));assert.equal(s.list('world-b').length,0);
- const updated={...n,collapsed:true,width:340,height:190,backgroundEnabled:false,backgroundColor:'#123456'};
+ const updated={...n,collapsed:true,width:340,height:190,backgroundEnabled:false,backgroundColor:'#123456',backgroundAlpha:0.35};
  assert(s.commit('world-a',n.iid,updated));assert.deepEqual(s.get('world-a',n.iid),updated);
  assert(s.undo('world-a'));assert.deepEqual(s.get('world-a',n.iid),n);
  assert(s.redo('world-a'));assert(s.commit('world-a',n.iid,null));assert(s.undo('world-a'));
@@ -35,5 +35,34 @@ test('world projection round-trips at negative coordinates and HiDPI zoom',()=>{
   const p=projectPoint(view,-41.25,92.75),w=worldPoint(view,p.x,p.y);
   assert(Math.abs(w.x+41.25)<1e-8);assert(Math.abs(w.y-92.75)<1e-8);
   assert(cardScale(view)>=.65&&cardScale(view)<=2.5);
+ }
+});
+
+test('opacity is backwards compatible, independent of color and preserved through history',()=>{
+ const s=createStore(),n=newNote('n',-4,9),{iid,backgroundAlpha,...legacy}=n;
+ const section={version:1,worlds:{w:{notes:{n:legacy}}}};
+ assert(s.load(true,section));assert.equal(s.get('w','n').backgroundAlpha,1);
+ assert.equal(s.commit('w','n',s.get('w','n')),false);
+ assert.deepEqual(s.exportSection(true,section).value,section);
+ assert(s.commit('w','n',{...n,backgroundAlpha:.35}));
+ assert.equal(s.get('w','n').backgroundAlpha,.35);
+ assert.deepEqual(backgroundStyle(s.get('w','n')),{css:'rgba(255,224,138,0.35)',alpha:.35,darkText:false});
+ assert(s.undo('w'));assert.equal(s.get('w','n').backgroundAlpha,1);
+ assert(s.redo('w'));assert.equal(s.get('w','n').backgroundAlpha,.35);
+ assert.equal(backgroundStyle({...n,backgroundAlpha:0}).alpha,0);
+ assert.equal(backgroundStyle({...n,backgroundEnabled:false,backgroundAlpha:.6}).alpha,0);
+ assert.equal(backgroundStyle({...n,backgroundEnabled:true,backgroundAlpha:.6}).alpha,.6);
+ for(const bad of [-.01,1.01,'0.5',null]){
+  const broken={version:1,worlds:{w:{notes:{n:{...legacy,backgroundAlpha:bad}}}}};
+  assert.equal(s.load(true,broken),false);assert.deepEqual(s.exportSection(true,broken).value,broken);
+ }
+});
+test('collapsed notes occupy only a 24 x 22 screen-pixel expand button at every zoom',()=>{
+ const n=newNote('n',0,0),expanded={...n,width:680,height:400};
+ for(const ratio of [1,2,3])for(const zoom of [.03,.5,1,6,32]){
+  const v={originX:0,originY:0,ratio,zoom,scale:1};
+  assert.deepEqual(cardGeometry(v,{...expanded,collapsed:true}),{width:24,height:22,scale:1});
+  assert.equal(cardGeometry(v,expanded).width,680);assert.equal(cardGeometry(v,expanded).height,400);
+  assert(cardGeometry(v,expanded).scale<=1.75);
  }
 });

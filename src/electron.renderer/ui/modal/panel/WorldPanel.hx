@@ -9,6 +9,8 @@ class WorldPanel extends ui.modal.Panel {
 		linkToButton("button.world");
 		jMask.hide();
 		loadTemplate("worldPanel");
+		// World tools and editor note cards share the exposed canvas.
+		allowCanvasInteraction();
 
 		if( !project.hasFlag(MultiWorlds) )
 			jWrapper.find(".worldBar").hide();

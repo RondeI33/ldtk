@@ -118,7 +118,7 @@ module.exports = (function notesModule(){
     document.querySelector('#page').prepend(layer);
     const cards=new Map();
     let store=null,world=null,selected=null,active=false,placing=false,editing=null,gesture=null,releasePlacement=false;
-    let lastRevision=-1,lastView='',lastContext='',disposed=false;
+    let lastRevision=-1,lastView='',lastContext='',lastBounds='',disposed=false;
     const canvas=()=>document.getElementById('webgl');
     const context=()=>host.context();
     const current=()=>{const c=context();return c&&c.store===store&&c.world===world?c:null;};
@@ -228,9 +228,12 @@ module.exports = (function notesModule(){
       if(disposed)return;
       const c=syncContext(),v=c?.view;
       const visible=!!(c&&store&&world&&v&&c.visible&&v.zoom>0&&v.width>0&&v.height>0);
-      layer.style.display=visible?'':'none';
+      const display=visible?'':'none';if(layer.style.display!==display)layer.style.display=display;
       if(!visible){if(gesture)cancel();return;}
-      layer.style.left=v.left+'px';layer.style.top=v.top+'px';layer.style.width=v.width+'px';layer.style.height=v.height+'px';
+      const bounds=[v.left,v.top,v.width,v.height].join(':');
+      if(bounds!==lastBounds){
+        layer.style.left=v.left+'px';layer.style.top=v.top+'px';layer.style.width=v.width+'px';layer.style.height=v.height+'px';lastBounds=bounds;
+      }
       layer.classList.toggle('passthrough',!c.interactive||c.space||placing);
       const rev=store.revision(),flag=String(c.readOnly||store.isBlocked());
       const changed=rev!==lastRevision||flag!==lastContext;
@@ -315,7 +318,7 @@ module.exports = (function notesModule(){
           placing=false;releasePlacement=true;
           const n=newNote(host.newId(),x,y);host.refreshControls();refresh();edit(n,true);return true;
         }
-        if(placing){if(button===1){cancel();refresh();return true;}return false;}
+        if(placing){if(button===0||button===1){releasePlacement=true;cancel();refresh();return true;}return false;}
         clearSelection();return false;
       },
       consumeRelease(){const r=releasePlacement;releasePlacement=false;return r;},

@@ -1,6 +1,6 @@
 {
 	"name": "ldtk-smartive",
-	"version": "1.0.42",
+	"version": "1.0.43",
 	"private": true,
 	"main": "assets/main.js",
 	"productName": "LDTK-Smartive",
@@ -50,7 +50,8 @@
 		"test:release-preflight": "node scripts/run-release-preflight.cjs",
 		"test:camera-preview": "node scripts/run-camera-preview-tests.cjs",
 		"test:dmg": "node scripts/test-dmg-background.cjs && node --test scripts/test-dmg-detach-retry.cjs",
-		"test:camera-sprite": "node --test scripts/camera-preview-sprite.test.cjs"
+		"test:camera-sprite": "node --test scripts/camera-preview-sprite.test.cjs",
+		"test:notes": "node --test scripts/editor-notes.test.cjs && node scripts/run-editor-notes-tests.cjs"
 	},
 	"repository": {
 		"type": "git",

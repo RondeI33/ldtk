@@ -774,7 +774,7 @@ class Editor extends Page {
 							return L.t._("Enter a new project file name.");
 
 						var newPath = project.filePath.directoryWithSlash + str + project.filePath.extWithDot;
-						if( NT.fileExists(newPath) )
+						if( NT.fileExists(newPath) || NT.fileExists(newPath+"-fork.json") )
 							return L.t._("This file name is already in use.");
 
 						return null;

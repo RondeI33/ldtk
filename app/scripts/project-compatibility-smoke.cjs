@@ -80,7 +80,7 @@ function checkFiles(file) {
   }
   for (const document of documents) {
     const serialized = JSON.stringify(document);
-    for (const key of ['contentShift', 'cameraPreview', 'autoChainBackRefs', 'futureMetadata', 'decorAnchor'])
+    for (const key of ['contentShift', 'cameraPreview', 'autoChainBackRefs', 'futureMetadata', 'decorAnchor', 'editorNotes', 'futureNoteField'])
       assert(!serialized.includes('"' + key + '"'), `Fork-only ${key} leaked into LDtk JSON`);
   }
 }
@@ -127,6 +127,7 @@ async function test(win) {
       assert.equal(sidecar.levels[ids.levels[0]].contentShift.futureUnits, 'pixels');
       assert.deepEqual(sidecar.levels[ids.levels[1]], {decorAnchor: {x: 3, y: 4}});
       assert.deepEqual(sidecar.cameraPreview, {origin: 'Joshua', keep: {offset: [13.5, -7.25]}});
+      assert.equal(Object.values(sidecar.editorNotes.worlds)[0].notes['compat-note'].futureNoteField.keep, true);
       const snapshot = canonical(await call('snapshot'));
       const expected = {ids, snapshot, sidecar, shifts: await call('shifts')};
       fs.writeFileSync(manifestFile, JSON.stringify(expected, null, 2));

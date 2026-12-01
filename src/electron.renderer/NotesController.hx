@@ -5,6 +5,7 @@
 class NotesController extends dn.Process {
 	var owner : page.Editor;
 	var bridge : Dynamic;
+	var controlsSignature = "";
 
 	public function new(editor:page.Editor) {
 		super(editor);
@@ -109,6 +110,7 @@ class NotesController extends dn.Process {
 			if( bridge.arm() ) N.quick("Click anywhere on the map to add a note. Escape cancels.");
 		});
 		bind(show,()->setVisible(!isVisible()));
+		controlsSignature = "";
 		refreshControls();
 	}
 
@@ -116,6 +118,9 @@ class NotesController extends dn.Process {
 		if( bridge==null || owner.project==null ) return;
 		var placing:Bool = bridge.isPlacing();
 		var allowed = canInteract() && !owner.project.isBackup() && !owner.project.editorNotes.isBlocked();
+		var signature = Std.string(placing)+":"+Std.string(allowed)+":"+Std.string(isVisible());
+		if( signature==controlsSignature ) return;
+		controlsSignature=signature;
 		owner.jEditOptions.find("li.addEditorNote").toggleClass("active",placing)
 			.toggleClass("unsupported",!allowed && !placing)
 			.attr("aria-pressed",Std.string(placing)).attr("aria-disabled",Std.string(!allowed && !placing));

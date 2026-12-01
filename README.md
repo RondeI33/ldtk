@@ -40,6 +40,12 @@ Select level contents and press **Z** for a 90° clockwise turn or **Shift+Z** f
 
 See [selection rotation, grid alignment and file compatibility](docs/SELECTION_ROTATION.md).
 
+## Editor notes
+
+Use the **Add note** action in Editing and click anywhere in the world. Notes can be edited, dragged, resized, collapsed, colored, or hidden through Visuals. They are saved alongside the project in `.ldtk-fork.json` and are not exported into the game.
+
+See [editor notes controls and persistence](docs/EDITOR_NOTES.md).
+
 # Building from source
 
 ## Requirements

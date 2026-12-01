@@ -1,3 +1,13 @@
+# 1.0.43
+
+## World editor notes
+
+- Place text notes anywhere in the current world, including outside level boundaries. Edit the title and multiline content, drag to move, resize, collapse/expand, choose a background color or disable the background.
+- Show or hide all notes independently of the level's native layers. Note anchors remain in world coordinates during panning and zoom; cards keep a readable size at extreme zoom levels.
+- Undo/redo note edits independently of level editing, cancel an unfinished gesture with Escape, and preserve the saved note state in the project companion JSON. Notes do not become game entities or exported artwork.
+- Preserve note metadata through save/reopen, Save As, project cloning, Last Chance snapshots and crash recovery. Preserve damaged/future note sections instead of silently clearing them.
+- Gate release packaging on editor-note model tests and a native Electron integration regression. Keep the LDtk 1.5.3 native JSON format unchanged.
+
 # 1.0.42
 
 ## 90° rotation for held tile brushes and spritesheet stamps

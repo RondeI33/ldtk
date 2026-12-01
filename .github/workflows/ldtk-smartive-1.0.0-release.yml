@@ -129,6 +129,14 @@ jobs:
       - name: Install Node dependencies
         working-directory: app
         run: npm install --no-audit --no-fund
+      - name: World editor notes native regression (Linux)
+        if: runner.os == 'Linux'
+        working-directory: app
+        run: xvfb-run -a -s "-screen 0 1600x1100x24" npm run test:notes
+      - name: World editor notes native regression (macOS Intel)
+        if: runner.os == 'macOS'
+        working-directory: app
+        run: npm run test:notes
       - name: Unity camera preview real Electron regression
         if: runner.os == 'Linux'
         working-directory: app
@@ -192,6 +200,7 @@ jobs:
         with:
           name: entity-runtime-${{ needs.prepare.outputs.version }}-${{ matrix.os }}
           path: |
+            app/test-results/editor-notes
             app/test-results/camera-preview
             app/test-results/project-compatibility
             app/test-results/path-preview

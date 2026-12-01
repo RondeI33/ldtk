@@ -4,8 +4,9 @@
 #page.editor .editor-note.selected{outline:2px solid #80caff;z-index:2}
 #page.editor .editor-note.no-background{background:transparent;border-color:transparent;box-shadow:none;text-shadow:0 1px 3px #000,0 0 2px #000}
 #page.editor .editor-note.no-background.selected{border-color:#80caff}
-#page.editor .editor-note-header{display:flex;align-items:center;gap:3px;box-sizing:border-box;height:28px;min-height:28px;padding:3px 4px 3px 8px;background:#0002;cursor:move;touch-action:none}
-#page.editor .editor-note.no-background .editor-note-header{background:#121722b8;border-radius:4px}
+#page.editor .editor-note-header{display:flex;align-items:center;gap:3px;box-sizing:border-box;height:28px;min-height:28px;padding:3px 4px 3px 8px;background:rgba(0,0,0,var(--note-header-alpha,0.12));cursor:move;touch-action:none}
+#page.editor .editor-note.no-background .editor-note-header{background:transparent;border-radius:4px}
+#page.editor .editor-note.translucent{text-shadow:0 1px 3px #000,0 0 2px #000}
 #page.editor .editor-note-title{font-weight:700;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1}
 #page.editor .editor-note-header button{display:inline-flex;align-items:center;justify-content:center;flex:0 0 20px;width:20px;height:20px;box-sizing:border-box;margin:0;padding:0;border:1px solid #7778;border-radius:3px;box-shadow:none;background:#0002;color:inherit;font:14px/1 system-ui;cursor:pointer;text-shadow:none}
 #page.editor .editor-note-header button:hover{background:#ffffff55}
@@ -22,3 +23,18 @@
 .noteEditor .noteEditorForm input[type=text],.noteEditor .noteEditorForm textarea{width:100%;box-sizing:border-box}
 .noteEditor .noteEditorForm textarea{min-height:160px;resize:vertical;white-space:pre-wrap}
 .noteEditor .noteEditorForm .noteBackgroundRow{display:flex;align-items:center;gap:12px}
+
+/* A collapsed note is exactly one small, screen-sized expand action. */
+#page.editor .editor-note.collapsed{border-radius:3px;box-shadow:none}
+#page.editor .editor-note.collapsed .editor-note-header{height:100%;min-height:0;padding:0;gap:0;cursor:default;background:transparent}
+#page.editor .editor-note.collapsed .editor-note-title,#page.editor .editor-note.collapsed .editor-note-header button:not(.editor-note-collapse){display:none}
+#page.editor .editor-note.collapsed .editor-note-collapse{width:100%;height:100%;flex:1;margin:0;padding:0;border:0;border-radius:2px;background:transparent;font-size:15px;line-height:1;text-shadow:0 1px 2px #0005}
+#page.editor .editor-note.collapsed.no-background .editor-note-collapse{outline:1px solid #fff9;outline-offset:-1px;text-shadow:0 1px 3px #000,0 0 2px #000}
+#page.editor .editor-note.collapsed .editor-note-collapse:hover{background:#8885}
+#page.editor #editingOptions .worldNoteIcon{font-size:12px}
+.noteEditor .noteOpacityRow{display:grid;grid-template-columns:minmax(0,1fr) 42px 44px;gap:10px;align-items:end}
+.noteEditor .noteOpacityRow label{min-width:0}
+.noteEditor .noteOpacityRow input[type=range]{width:100%;min-width:0;margin:0}
+.noteEditor .noteOpacityValue{text-align:right;font-variant-numeric:tabular-nums}
+.noteEditor .noteOpacitySwatch{height:24px;border:1px solid #737f9d;border-radius:3px;overflow:hidden;background:repeating-conic-gradient(#bbb 0% 25%,#555 0% 50%) 0 0/12px 12px}
+.noteEditor .noteOpacitySwatch span{display:block;width:100%;height:100%}

@@ -46,8 +46,21 @@ class NotesController extends dn.Process {
 		return owner.project!=null && !App.ME.settings.getUiStateBool(Settings.UiState.HideEditorNotes,owner.project);
 	}
 
+	function showInWorld():Bool {
+		return owner.project!=null && App.ME.settings.getUiStateBool(Settings.UiState.ShowEditorNotesInWorld,owner.project);
+	}
+
+	function viewAllowsNotes():Bool {
+		return !owner.worldMode || showInWorld();
+	}
+
+	function notesLocked():Bool {
+		return App.ME.settings.v.singleLayerMode;
+	}
+
 	function canInteract():Bool {
 		return owner.project!=null && owner.curWorld!=null && owner.curLevel!=null
+			&& viewAllowsNotes() && !notesLocked()
 			&& !owner.isLocked() && App.ME.focused && App.ME.hasGlContext
 			&& !owner.hasInputFocus() && !hasBlockingModal()
 			&& !ui.ValuePicker.exists() && !ui.CommandPalette.exists()
@@ -63,11 +76,12 @@ class NotesController extends dn.Process {
 		var r = canvas.getBoundingClientRect();
 		var cam = owner.camera;
 		var interactive = canInteract();
-		var readOnly = owner.project.isBackup();
+		var readOnly = owner.project.isBackup() || notesLocked();
 		return {
 			store:owner.project.editorNotes,
 			world:owner.curWorldIid,
-			visible:isVisible() && !owner.gifMode,
+			visible:isVisible() && viewAllowsNotes() && !owner.gifMode,
+			notesLocked:notesLocked(),
 			readOnly:readOnly,
 			interactive:interactive,
 			editable:interactive && !readOnly,
@@ -90,9 +104,19 @@ class NotesController extends dn.Process {
 		App.ME.requestCpu();
 	}
 
+	function setWorldVisible(v:Bool) {
+		if( owner.project==null ) return;
+		App.ME.settings.setUiStateBool(Settings.UiState.ShowEditorNotesInWorld,v,owner.project);
+		if( !v && owner.worldMode && bridge!=null ) bridge.reset();
+		refreshControls();
+		if( bridge!=null ) bridge.refresh();
+		App.ME.requestCpu();
+	}
+
 	public function installControls() {
 		var add = owner.jEditOptions.find("li.addEditorNote");
 		var show = owner.jEditOptions.find("li.showEditorNotes");
+		var showWorld = owner.jEditOptions.find("li.showEditorNotesInWorld");
 		function bind(j:J, action:Void->Void) {
 			j.off(".notes").on("click.notes",(ev:js.jquery.Event)->{
 				ev.preventDefault();ev.stopPropagation();action();
@@ -107,9 +131,18 @@ class NotesController extends dn.Process {
 				N.error("Editor notes use an unsupported or damaged format.");
 				return;
 			}
+			if( notesLocked() ) {
+				N.quick("Disable Single Layer Mode to edit notes.");
+				return;
+			}
+			if( !viewAllowsNotes() ) {
+				N.quick("Enable Visible in World View to add notes here.");
+				return;
+			}
 			if( bridge.arm() ) N.quick("Click anywhere on the map to add a note. Escape cancels.");
 		});
 		bind(show,()->setVisible(!isVisible()));
+		bind(showWorld,()->setWorldVisible(!showInWorld()));
 		controlsSignature = "";
 		refreshControls();
 	}
@@ -118,7 +151,7 @@ class NotesController extends dn.Process {
 		if( bridge==null || owner.project==null ) return;
 		var placing:Bool = bridge.isPlacing();
 		var allowed = canInteract() && !owner.project.isBackup() && !owner.project.editorNotes.isBlocked();
-		var signature = Std.string(placing)+":"+Std.string(allowed)+":"+Std.string(isVisible());
+		var signature = Std.string(placing)+":"+Std.string(allowed)+":"+Std.string(isVisible())+":"+Std.string(showInWorld());
 		if( signature==controlsSignature ) return;
 		controlsSignature=signature;
 		owner.jEditOptions.find("li.addEditorNote").toggleClass("active",placing)
@@ -126,6 +159,8 @@ class NotesController extends dn.Process {
 			.attr("aria-pressed",Std.string(placing)).attr("aria-disabled",Std.string(!allowed && !placing));
 		owner.jEditOptions.find("li.showEditorNotes").toggleClass("active",isVisible())
 			.attr("aria-pressed",Std.string(isVisible()));
+		owner.jEditOptions.find("li.showEditorNotesInWorld").toggleClass("active",showInWorld())
+			.attr("aria-pressed",Std.string(showInWorld()));
 	}
 
 	public function onCanvasDown(ev:hxd.Event,m:Coords):Bool {
@@ -143,7 +178,7 @@ class NotesController extends dn.Process {
 	public function worldRemoved(iid:String) { if( bridge!=null ) bridge.worldRemoved(iid); }
 
 	public function handleKeyPress(key:Int):Bool {
-		if( bridge==null || owner.hasInputFocus() || hasBlockingModal() ) return false;
+		if( bridge==null || notesLocked() || !viewAllowsNotes() || !isVisible() || owner.hasInputFocus() || hasBlockingModal() ) return false;
 		if( key==K.DELETE && bridge.hasContext() ) return bridge.deleteSelected();
 		return bridge.hasContext() || bridge.isPlacing() || bridge.isGesturing();
 	}
@@ -158,7 +193,7 @@ class NotesController extends dn.Process {
 			cancel();
 			return false;
 		}
-		if( owner.hasInputFocus() || hasBlockingModal() ) return false;
+		if( notesLocked() || !viewAllowsNotes() || !isVisible() || owner.hasInputFocus() || hasBlockingModal() ) return false;
 		if( cmd==C_Back ) return bridge.escape();
 		if( !bridge.hasContext() && !bridge.isPlacing() && !bridge.isGesturing() ) return false;
 		switch cmd {

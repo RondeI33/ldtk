@@ -49,6 +49,7 @@ enum abstract UiState(String) {
 	var EntityPaletteColumns;
 	var LayerUIFilter;
 	var HideEditorNotes;
+	var ShowEditorNotesInWorld;
 }
 
 /* Notes: Settings related enums are stored in this file instead of EditorTypes to avoid Main compilation to reach unwanted classes, by importing EditorTypes. */

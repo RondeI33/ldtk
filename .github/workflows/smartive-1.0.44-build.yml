@@ -2,6 +2,7 @@ name: Build LDTK-Smartive 1.0.44 from master
 
 # Publish only after existing cross-platform and editor notes regressions.
 # This release must not send any Slack announcement.
+# Retry 2: synchronize tile artwork screenshots with real editor frames.
 on:
   push:
     branches: [master]

@@ -644,7 +644,16 @@ async function run(win){
   for(const largeCell of [false,true])for(const initial of [0,1,2,3])for(const commands of ['', 'r']){
     await ev(`SelectionDragTestHooks.prepareRotationVisual(${initial},${largeCell})`);
     if(commands)await ev(`SelectionDragTestHooks.rotationCommands(${JSON.stringify(commands)})`);
-    const samples=await ev('SelectionDragTestHooks.rotationVisualSamples()');await settleHistory();
+    const orientation=commands?cwOrientation[initial]:initial;
+    assert.strictEqual(await ev('SelectionDragTestHooks.rotationVisualFlags()'),orientation,
+      `Artwork model orientation (largeCell=${largeCell}, initial=${initial}, commands=${commands})`);
+    // Flush pending invalidations and hide the selection overlay first.
+    // Four DOM RAF callbacks can run before a single throttled editor frame.
+    // Wait for real Heaps frames and a compositor opportunity instead, then
+    // sample positions from the actual current camera/render transform.
+    await ev('SelectionDragTestHooks.rotationVisualSamples()');
+    await win.webContents.executeJavaScript('SelectionDragTestHooks.awaitRotationVisualFrames(3)',true);
+    const samples=await ev('SelectionDragTestHooks.rotationVisualSamples()');
     const screenshot=await win.webContents.capturePage(),size=screenshot.getSize(),pixels=screenshot.toBitmap();
     const cssWidth=await ev('window.innerWidth'),scale=size.width/cssWidth;
     const samplePixels=samples.map(p=>{
@@ -652,7 +661,6 @@ async function run(win){
       assert(x>=0&&x<size.width&&y>=0&&y<size.height,'Artwork sample fell outside the viewport');
       const at=(y*size.width+x)*4;return [...pixels.subarray(at,at+3)];
     });
-    const orientation=commands?cwOrientation[initial]:initial;
     if(referencePixels===null){
       referencePixels=samplePixels;
       assert.strictEqual(new Set(referencePixels.map(p=>p.join(','))).size,4,'Asymmetric atlas quadrants are not visibly distinct');
@@ -662,7 +670,7 @@ async function run(win){
       if(orientation&1)x=1-x;if(orientation&2)y=1-y;
       if(orientation&4)[x,y]=[y,x];
       const expected=referencePixels[y*2+x];
-      assert(samplePixels[i].every((channel,n)=>Math.abs(channel-expected[n])<=6),`Artwork orientation ${orientation}, quadrant ${i}: ${samplePixels[i]} != ${expected}`);
+      assert(samplePixels[i].every((channel,n)=>Math.abs(channel-expected[n])<=6),`Artwork orientation ${orientation}, quadrant ${i} (largeCell=${largeCell}, initial=${initial}, commands=${commands}, model=${orientation}, samples=${JSON.stringify(samples)}, pixels=${JSON.stringify(samplePixels)}): ${samplePixels[i]} != ${expected}`);
     }
     if(!largeCell&&initial===0&&commands==='r')fs.writeFileSync(path.join(output,'rotation-artwork-clockwise.png'),screenshot.toPNG());
   }

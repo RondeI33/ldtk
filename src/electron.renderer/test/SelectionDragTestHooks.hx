@@ -604,9 +604,51 @@ class SelectionDragTestHooks {
 		editor().curLevelTimeline.clear();
 	}
 
+	/** Browser animation frames alone do not guarantee that the throttled
+	    Heaps process has updated. Wake the editor and wait for actual process
+	    frames, then let Chromium present the completed WebGL drawing. */
+	public static function awaitRotationVisualFrames(count:Int):js.lib.Promise<Bool> {
+		return new js.lib.Promise((resolve,reject)->{
+			var remaining = count>0 ? count : 1;
+			var finished = false;
+			var timer = js.Browser.window.setTimeout(()->{
+				finished = true;
+				reject("Tile artwork editor frame did not complete");
+			},8000);
+			function next() {
+				if( finished ) return;
+				App.ME.requestCpu();
+				dn.Process.callAtTheBeginningOfNextFrame(()->{
+					dn.Process.callAtTheEndOfCurrentFrame(()->{
+						if( finished ) return;
+						if( --remaining>0 )
+							next();
+						else
+							js.Browser.window.requestAnimationFrame(_->{
+								js.Browser.window.requestAnimationFrame(_->{
+									if( finished ) return;
+									finished = true;
+									js.Browser.window.clearTimeout(timer);
+									resolve(true);
+								});
+							});
+					});
+				});
+			}
+			next();
+		});
+	}
+
+	public static function rotationVisualFlags():Int {
+		var li = rotationVisualLargeCell ? bigTiles() : tilesA();
+		var c = rotationVisualLargeCell ? 4 : 8;
+		return li.getTopMostGridTile(c,c).flips;
+	}
+
 	public static function rotationVisualSamples():Dynamic {
 		var tool=editor().selectionTool;
 		tool.group.renderWrapper.visible=false;
+		App.ME.requestCpu();
 		editor().levelRender.updateInvalidations();
 		var left=0.,top=0.;
 		if(rotationVisualLargeCell) {

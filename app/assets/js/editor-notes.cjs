@@ -1,0 +1,339 @@
+'use strict';
+module.exports = (function notesModule(){
+  'use strict';
+  const VERSION=1, LIMIT=30, MIN_W=120, MIN_H=64, MAX_SIZE=4096, HEADER=28;
+  const clone=v=>v===undefined?undefined:JSON.parse(JSON.stringify(v));
+  const object=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+  const own=(o,k)=>object(o)&&Object.prototype.hasOwnProperty.call(o,k);
+  const key=k=>typeof k==='string'&&k.length>0&&k.length<=128&&!['__proto__','constructor','prototype'].includes(k);
+  const color=v=>typeof v==='string'&&/^#[a-f0-9]{6}$/i.test(v);
+  const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
+  const validNote=n=>object(n)&&Number.isFinite(n.x)&&Number.isFinite(n.y)&&
+    Number.isFinite(n.width)&&n.width>0&&n.width<=MAX_SIZE&&Number.isFinite(n.height)&&n.height>0&&n.height<=MAX_SIZE&&
+    typeof n.title==='string'&&typeof n.text==='string'&&typeof n.collapsed==='boolean'&&
+    typeof n.backgroundEnabled==='boolean'&&color(n.backgroundColor);
+  function validSection(s){
+    return object(s)&&s.version===VERSION&&object(s.worlds)&&Object.entries(s.worlds).every(([wid,w])=>
+      key(wid)&&object(w)&&object(w.notes)&&Object.entries(w.notes).every(([id,n])=>key(id)&&validNote(n)));
+  }
+  function newNote(iid,x,y){
+    return {iid,x,y,width:240,height:140,title:'Note',text:'',collapsed:false,backgroundEnabled:true,backgroundColor:'#FFE08A'};
+  }
+  function normalized(n){
+    if(!validNote(n)||!key(n.iid))throw Error('Invalid editor note');
+    const out=clone(n);delete out.iid;
+    out.width=clamp(out.width,MIN_W,MAX_SIZE);out.height=clamp(out.height,MIN_H,MAX_SIZE);
+    out.title=out.title.trim()||'Note';out.backgroundColor=out.backgroundColor.toUpperCase();
+    return out;
+  }
+  function equal(a,b){
+    if(a===b)return true;
+    if(!object(a)||!object(b))return false;
+    const keys=Object.keys(a);
+    return keys.length===Object.keys(b).length&&keys.every(k=>own(b,k)&&
+      (a[k]===b[k]||(object(a[k])&&object(b[k])?equal(a[k],b[k]):JSON.stringify(a[k])===JSON.stringify(b[k]))));
+  }
+  // The model belongs to the project, not the editor page or the active level.
+  // Never deserialize a damaged/unknown format as an empty editable collection.
+  function createStore(){
+    let section=null,present=false,loaded=false,blocked=false,dirty=false,revision=0;
+    const histories=new Map();
+    const worldEntry=wid=>section&&object(section.worlds)&&own(section.worlds,wid)?section.worlds[wid]:null;
+    const notes=wid=>worldEntry(wid)?.notes||{};
+    const history=wid=>{if(!histories.has(wid))histories.set(wid,{past:[],future:[]});return histories.get(wid);};
+    function setNotes(wid,value){
+      if(!present){section={version:VERSION,worlds:{}};present=true;}
+      const old=worldEntry(wid)||{};
+      const ordered={};
+      for(const id of Object.keys(value).sort())ordered[id]=clone(value[id]);
+      section.worlds[wid]={...old,notes:ordered};
+      dirty=true;revision++;
+    }
+    const api={
+      load(has,value){
+        present=!!has;section=has?clone(value):null;loaded=true;blocked=present&&!validSection(section);
+        histories.clear();dirty=false;revision++;
+        return !blocked;
+      },
+      snapshot(){return clone({section,present,loaded,blocked,dirty});},
+      restore(state){
+        section=clone(state.section);present=state.present;loaded=state.loaded;blocked=state.blocked;dirty=state.dirty;
+        histories.clear();revision++;
+      },
+      // If a non-note configuration panel reloads/saves the sidecar, do not
+      // replace staged notes. Unknown metadata stays attached to its own ID.
+      exportSection(previousPresent,previous){
+        if(!loaded)return {present:previousPresent,value:clone(previous)};
+        return {present,value:clone(section)};
+      },
+      markSaved(){dirty=false;loaded=true;},
+      isDirty(){return dirty;},
+      isBlocked(){return blocked;},
+      revision(){return revision;},
+      list(wid){return blocked?[]:Object.entries(notes(wid)).map(([iid,n])=>({...clone(n),iid}));},
+      get(wid,id){return blocked||!own(notes(wid),id)?null:{...clone(notes(wid)[id]),iid:id};},
+      commit(wid,id,next){
+        if(blocked||!key(wid)||!key(id))return false;
+        const before=clone(notes(wid)),after=clone(before);
+        if(next===null){if(!own(after,id))return false;delete after[id];}
+        else {
+          if(next.iid!==id)return false;
+          const n=normalized(next);
+          after[id]={...(own(before,id)?before[id]:{}),...n};
+        }
+        if(equal(before,after))return false;
+        const h=history(wid);h.past.push(before);if(h.past.length>LIMIT)h.past.shift();h.future=[];
+        setNotes(wid,after);loaded=true;return true;
+      },
+      undo(wid){
+        if(blocked||!key(wid))return false;
+        const h=history(wid);if(!h.past.length)return false;
+        h.future.push(clone(notes(wid)));setNotes(wid,h.past.pop());return true;
+      },
+      redo(wid){
+        if(blocked||!key(wid))return false;
+        const h=history(wid);if(!h.future.length)return false;
+        h.past.push(clone(notes(wid)));setNotes(wid,h.future.pop());return true;
+      },
+      removeWorld(wid){
+        if(blocked||!present||!own(section.worlds,wid))return false;
+        delete section.worlds[wid];histories.delete(wid);dirty=true;revision++;return true;
+      }
+    };
+    return api;
+  }
+  // Positions are world pixels. Only card presentation is clamped at
+  // extreme zoom so that the header/actions remain readable.
+  function projectPoint(view,x,y){
+    return {x:(view.originX+x*view.zoom)*view.scale/view.ratio,
+      y:(view.originY+y*view.zoom)*view.scale/view.ratio};
+  }
+  function worldPoint(view,x,y){
+    return {x:(x*view.ratio/view.scale-view.originX)/view.zoom,
+      y:(y*view.ratio/view.scale-view.originY)/view.zoom};
+  }
+  function cardScale(view){return clamp(view.zoom*view.scale/view.ratio,0.65,2.5);}
+  function createController(host){
+    const layer=document.createElement('div');layer.id='editorNotesOverlay';
+    document.querySelector('#page').prepend(layer);
+    const cards=new Map();
+    let store=null,world=null,selected=null,active=false,placing=false,editing=null,gesture=null,releasePlacement=false;
+    let lastRevision=-1,lastView='',lastContext='',disposed=false;
+    const canvas=()=>document.getElementById('webgl');
+    const context=()=>host.context();
+    const current=()=>{const c=context();return c&&c.store===store&&c.world===world?c:null;};
+    const canEdit=()=>{const c=current();return !!(c&&c.editable&&!store.isBlocked());};
+    function syncContext(){
+      const c=context();
+      const nextStore=c?.store||null,nextWorld=c?.world||null;
+      if(store!==nextStore||world!==nextWorld){
+        cancel();editing=null;releasePlacement=false;selected=null;active=false;
+        store=nextStore;world=nextWorld;lastRevision=-1;lastView='';lastContext='';
+        clearCards();
+      }
+      return c;
+    }
+    function clearCards(){for(const card of cards.values())card.el.remove();cards.clear();}
+    function finishChange(changed){
+      if(changed){host.changed();lastRevision=-1;refresh();}
+      return changed;
+    }
+    function commit(id,n){return store&&world&&finishChange(store.commit(world,id,n));}
+    function select(id){selected=id;active=true;for(const [k,c] of cards)c.el.classList.toggle('selected',k===id);}
+    function clearSelection(){selected=null;active=false;for(const c of cards.values())c.el.classList.remove('selected');}
+    function edit(note,isNew=false){
+      if(!canEdit()||editing)return;
+      const token={store,world,id:note.iid};editing=token;
+      host.edit(clone(note),result=>{
+        if(disposed||editing!==token)return;
+        editing=null;
+        const c=syncContext();
+        if(!c||store!==token.store||world!==token.world||c.readOnly)return;
+        if(result!==null&&result!==undefined){select(note.iid);commit(note.iid,result);}
+        else if(isNew)clearSelection();
+        host.refreshControls();
+      });
+    }
+    function remove(id){
+      if(!canEdit()||!store.get(world,id))return;
+      selected=null;active=true;commit(id,null);
+    }
+    function toggleCollapsed(id){
+      if(!canEdit())return;
+      const note=store.get(world,id);if(!note)return;select(id);
+      note.collapsed=!note.collapsed;commit(id,note);
+    }
+    function button(label,title,action){
+      const b=document.createElement('button');b.type='button';b.textContent=label;b.title=title;b.setAttribute('aria-label',title);
+      b.addEventListener('pointerdown',e=>e.stopPropagation());
+      b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();action();});
+      return b;
+    }
+    function makeCard(id){
+      const el=document.createElement('article');el.className='editor-note';el.dataset.noteIid=id;
+      const head=document.createElement('div');head.className='editor-note-header';
+      const title=document.createElement('span');title.className='editor-note-title';head.append(title);
+      const collapse=button('−','Collapse note',()=>toggleCollapsed(id));
+      const pencil=button('✎','Edit note',()=>{if(canEdit()){select(id);const n=store.get(world,id);if(n)edit(n);}});
+      const del=button('×','Delete note',()=>remove(id));
+      head.append(collapse,pencil,del);
+      const body=document.createElement('div');body.className='editor-note-text';
+      const resize=document.createElement('div');resize.className='editor-note-resize';resize.title='Resize note';
+      el.append(head,body,resize);layer.append(el);
+      head.addEventListener('pointerdown',e=>startGesture(e,id,'drag',head));
+      resize.addEventListener('pointerdown',e=>startGesture(e,id,'resize',resize));
+      body.addEventListener('pointerdown',e=>{
+        if(e.button===1){startGesture(e,id,'pan',body);return;}
+        if(e.button===0&&canEdit()){select(id);e.stopPropagation();}
+      });
+      head.addEventListener('dblclick',e=>{if(!e.target.closest('button')&&canEdit()){const n=store.get(world,id);if(n)edit(n);}});
+      el.addEventListener('contextmenu',e=>e.preventDefault());
+      el.addEventListener('wheel',e=>{
+        if(e.target.closest('.editor-note-text')&&body.scrollHeight>body.clientHeight&&!e.ctrlKey)return;
+        const c=current();if(!c||!c.view||gesture||editing||!c.interactive)return;
+        e.preventDefault();e.stopPropagation();host.zoom((e.ctrlKey?0.20:0.01)*-e.deltaY,e.pageX,e.pageY);
+      },{passive:false});
+      for(const target of [head,resize,body]){
+        target.addEventListener('pointermove',moveGesture);
+        target.addEventListener('pointerup',endGesture);
+        target.addEventListener('pointercancel',cancelGesture);
+        target.addEventListener('lostpointercapture',cancelGesture);
+      }
+      return {el,head,title,collapse,pencil,del,body,resize,note:null};
+    }
+    function appearance(card,n,readOnly){
+      card.note=n;
+      card.title.textContent=n.title||'Note';card.title.title=n.title||'Note';card.body.textContent=n.text;
+      card.el.classList.toggle('collapsed',n.collapsed);
+      card.el.classList.toggle('no-background',!n.backgroundEnabled);
+      card.el.classList.toggle('selected',selected===n.iid);
+      card.el.style.setProperty('--note-bg',n.backgroundColor);
+      const rgb=parseInt(n.backgroundColor.slice(1),16);
+      const light=((rgb>>16&255)*299+(rgb>>8&255)*587+(rgb&255)*114)/1000>145;
+      card.el.style.setProperty('--note-fg',n.backgroundEnabled?(light?'#151922':'#fff'):'#fff');
+      card.el.style.width=Math.max(MIN_W,n.width)+'px';
+      card.el.style.height=(n.collapsed?HEADER:Math.max(MIN_H,n.height))+'px';
+      card.collapse.textContent=n.collapsed?'+':'−';
+      card.collapse.title=n.collapsed?'Expand note':'Collapse note';card.collapse.setAttribute('aria-label',card.collapse.title);
+      for(const b of [card.collapse,card.pencil,card.del])b.disabled=readOnly;
+      card.resize.hidden=readOnly||n.collapsed;
+    }
+    function position(card,n,c){
+      const p=projectPoint(c.view,n.x,n.y),s=cardScale(c.view);
+      const w=Math.max(MIN_W,n.width)*s,h=(n.collapsed?HEADER:Math.max(MIN_H,n.height))*s;
+      card.el.style.display=p.x+w<0||p.y+h<0||p.x>c.view.width||p.y>c.view.height?'none':'';
+      card.el.style.transform='translate('+p.x+'px,'+p.y+'px) scale('+s+')';
+    }
+    function refresh(){
+      if(disposed)return;
+      const c=syncContext(),v=c?.view;
+      const visible=!!(c&&store&&world&&v&&c.visible&&v.zoom>0&&v.width>0&&v.height>0);
+      layer.style.display=visible?'':'none';
+      if(!visible){if(gesture)cancel();return;}
+      layer.style.left=v.left+'px';layer.style.top=v.top+'px';layer.style.width=v.width+'px';layer.style.height=v.height+'px';
+      layer.classList.toggle('passthrough',!c.interactive||c.space||placing);
+      const rev=store.revision(),flag=String(c.readOnly||store.isBlocked());
+      const changed=rev!==lastRevision||flag!==lastContext;
+      if(changed){
+        const all=store.list(world),ids=new Set(all.map(n=>n.iid));
+        for(const [id,card] of cards)if(!ids.has(id)){card.el.remove();cards.delete(id);}
+        for(const n of all){
+          let card=cards.get(n.iid);if(!card){card=makeCard(n.iid);cards.set(n.iid,card);}
+          appearance(card,n,c.readOnly||store.isBlocked());
+        }
+        if(selected&&!ids.has(selected))selected=null;
+        lastRevision=rev;lastContext=flag;
+      }
+      const signature=[v.originX,v.originY,v.zoom,v.ratio,v.scale,v.width,v.height].join(':');
+      if(changed||signature!==lastView||gesture){
+        for(const [id,card] of cards)position(card,gesture?.id===id&&gesture.draft?gesture.draft:card.note,c);
+        lastView=signature;
+      }
+    }
+    function startGesture(e,id,kind,target){
+      const c=current();
+      if(!c||!c.interactive||gesture||editing||placing||e.target.closest('button'))return;
+      if(e.button===1||e.button===0&&c.space)kind='pan';
+      else if(e.button!==0||!canEdit())return;
+      const note=store.get(world,id);if(!note||kind==='resize'&&note.collapsed)return;
+      e.preventDefault();e.stopPropagation();
+      if(kind!=='pan')select(id);
+      const r=canvas().getBoundingClientRect();
+      gesture={id,kind,target,pointer:e.pointerId,x:e.clientX,y:e.clientY,
+        origin:worldPoint(c.view,e.clientX-r.left,e.clientY-r.top),displayScale:cardScale(c.view),note,draft:clone(note),
+        cameraX:c.view.cameraX,cameraY:c.view.cameraY,worldScale:c.view.zoom*c.view.scale/c.view.ratio};
+      try{target.setPointerCapture(e.pointerId);}catch(_){gesture=null;return;}
+      host.cancelCamera();host.refreshControls();
+    }
+    function moveGesture(e){
+      const g=gesture,c=current();if(!g||g.pointer!==e.pointerId||!c)return;
+      e.preventDefault();e.stopPropagation();
+      if(g.kind==='pan'){host.pan(g.cameraX-(e.clientX-g.x)/g.worldScale,g.cameraY-(e.clientY-g.y)/g.worldScale);return;}
+      if(!canEdit()){cancel();return;}
+      if(g.kind==='drag'){
+        const r=canvas().getBoundingClientRect(),p=worldPoint(c.view,e.clientX-r.left,e.clientY-r.top);
+        g.draft.x=g.note.x+p.x-g.origin.x;g.draft.y=g.note.y+p.y-g.origin.y;
+      }else{
+        g.draft.width=clamp(g.note.width+(e.clientX-g.x)/g.displayScale,MIN_W,MAX_SIZE);
+        g.draft.height=clamp(g.note.height+(e.clientY-g.y)/g.displayScale,MIN_H,MAX_SIZE);
+      }
+      const card=cards.get(g.id);if(card){appearance(card,g.draft,false);position(card,g.draft,c);}
+      host.wake();
+    }
+    function release(g){
+      try{if(g.target.hasPointerCapture(g.pointer))g.target.releasePointerCapture(g.pointer);}catch(_){}
+    }
+    function endGesture(e){
+      const g=gesture;if(!g||g.pointer!==e.pointerId)return;
+      moveGesture(e);if(gesture!==g)return;
+      gesture=null;release(g);
+      if(g.kind!=='pan'&&canEdit())commit(g.id,g.draft);
+      lastRevision=-1;refresh();host.refreshControls();
+    }
+    function cancelGesture(e){if(gesture&&gesture.pointer===e.pointerId)cancel();}
+    function cancel(){
+      const g=gesture;gesture=null;
+      if(g){release(g);lastRevision=-1;}
+      placing=false;host.refreshControls();
+    }
+    const api={
+      refresh,
+      arm(){
+        const c=syncContext();
+        if(!c||!c.editable||store.isBlocked()||editing||gesture)return false;
+        if(placing){cancel();refresh();return false;}
+        if(!c.visible)host.showNotes();
+        clearSelection();placing=true;host.cancelCamera();host.refreshControls();refresh();return true;
+      },
+      isPlacing(){return placing;},
+      isGesturing(){return !!gesture;},
+      hasContext(){return active;},
+      onCanvasDown(button,x,y,panning){
+        syncContext();
+        if(panning)return false;
+        if(placing&&button===0&&canEdit()){
+          placing=false;releasePlacement=true;
+          const n=newNote(host.newId(),x,y);host.refreshControls();refresh();edit(n,true);return true;
+        }
+        if(placing)return false;
+        clearSelection();return false;
+      },
+      consumeRelease(){const r=releasePlacement;releasePlacement=false;return r;},
+      cancel(){cancel();refresh();},
+      reset(){cancel();editing=null;releasePlacement=false;clearSelection();lastRevision=-1;refresh();},
+      escape(){
+        if(placing||gesture){cancel();refresh();return true;}
+        if(active&&!editing){clearSelection();return true;}
+        return false;
+      },
+      deleteSelected(){if(active){if(selected)remove(selected);return true;}return false;},
+      undo(){if(!active)return false;if(canEdit()&&!gesture&&!editing)finishChange(store.undo(world));return true;},
+      redo(){if(!active)return false;if(canEdit()&&!gesture&&!editing)finishChange(store.redo(world));return true;},
+      worldRemoved(wid){if(store&&store.removeWorld(wid))finishChange(true);},
+      isEditing(){return !!editing;},
+      dispose(){disposed=true;const g=gesture;gesture=null;if(g)release(g);clearCards();layer.remove();editing=null;}
+    };
+    return api;
+  }
+  return {createStore,newNote,validSection,projectPoint,worldPoint,cardScale,createController};
+})();

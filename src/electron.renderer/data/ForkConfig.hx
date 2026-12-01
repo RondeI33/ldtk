@@ -601,10 +601,14 @@ class ForkConfig {
 			Reflect.setField(root,"levels",sorted);
 	}
 
-	public function save() {
-		if( project.filePath==null || project.filePath.full==null || project.filePath.full.length==0 )
-			return;
+	/** Only ProjectLoader calls this: config-panel reloads must keep staged notes. */
+	public function applyWorldNotes() {
+		if( !project.editorNotes.load(Reflect.hasField(sidecarRoot,"editorNotes"),getDyn(sidecarRoot,"editorNotes")) )
+			App.LOG.warning("Unsupported or damaged editorNotes section; notes are read-only and the data will be preserved.");
+	}
 
+	/** Build the complete sidecar without writing it (also used for crash recovery). */
+	public function buildDocument(includeNotes=false) : Dynamic {
 		var root : Dynamic = cloneJson(sidecarRoot);
 		var entities : Dynamic = getDyn(root,"entities");
 		if( !isJsonObject(entities) )
@@ -681,28 +685,47 @@ class ForkConfig {
 
 		updateLevelContentShifts(root);
 		updateTileTransforms(root);
+		if( includeNotes ) {
+			var notes:Dynamic = project.editorNotes.exportSection(Reflect.hasField(root,"editorNotes"),getDyn(root,"editorNotes"));
+			if( notes.present )
+				Reflect.setField(root,"editorNotes",notes.value);
+			else
+				Reflect.deleteField(root,"editorNotes");
+		}
+		return root;
+	}
 
+	/** Settings panels may save fork metadata immediately; only the normal project
+	    save includes staged note edits. A malformed sidecar must not be overwritten. */
+	public function save(includeNotes=false) : Bool {
+		if( project.filePath==null || project.filePath.full==null || project.filePath.full.length==0 )
+			return true;
+		var path = getPath();
+		var tmp = path+".tmp";
 		try {
-			var path = getPath();
-			var serialized = haxe.Json.stringify(root,null,"\t");
+			var oldJson:Dynamic = null;
 			if( NT.fileExists(path) ) {
-				var previous = NT.readFileString(path);
-				if( previous==serialized ) {
-					sidecarRoot = cloneJson(root);
-					return;
-				}
-				// Do not touch an existing sidecar unless its JSON values changed.
-				var oldJson = try haxe.Json.parse(previous) catch(_:Dynamic) null;
-				if( oldJson!=null && sameJson(oldJson,root) ) {
-					sidecarRoot = cloneJson(root);
-					return;
-				}
+				oldJson = haxe.Json.parse(NT.readFileString(path));
+				if( !isJsonObject(oldJson) )
+					throw "Expected a sidecar object";
 			}
-			NT.writeFileString(path, serialized);
+			var root = buildDocument(includeNotes);
+			if( oldJson==null || !sameJson(oldJson,root) ) {
+				NT.writeFileString(tmp,haxe.Json.stringify(root,null,"\t"));
+				var fs:Dynamic = js.Node.require("fs");
+				fs.renameSync(tmp,path);
+			}
 			sidecarRoot = cloneJson(root);
+			if( includeNotes ) project.editorNotes.markSaved();
+			return true;
 		}
 		catch(err:Dynamic) {
+			try {
+				if( NT.fileExists(tmp) ) NT.removeFile(tmp);
+			}
+			catch(_:Dynamic) {}
 			App.LOG.error('Failed to save fork sidecar "${getPath()}": '+Std.string(err));
+			return false;
 		}
 	}
 

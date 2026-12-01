@@ -218,6 +218,7 @@ class ProjectLoader {
 		p.resetQuickLevelAccesses();
 		p.forkConfig.applyLevelContentShifts();
 		p.forkConfig.applyTileTransforms();
+		p.forkConfig.applyWorldNotes();
 
 		if( needReSaving ) {
 			log.add(tag, "Project file was created using an older version of LDtk, re-saving is recommended to upgrade it.");

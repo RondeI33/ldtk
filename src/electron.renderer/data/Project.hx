@@ -17,6 +17,7 @@ class Project {
 	public var iid(default,null) : String;
 	public var defs : Definitions;
 	public var forkConfig : ForkConfig; // not stored in LDtk JSON
+	public var editorNotes : Dynamic; // project-owned, editor-only world notes
 	public var worlds : Array<World> = [];
 	var dummyWorldIid : String;
 
@@ -73,6 +74,7 @@ class Project {
 
 		defs = new Definitions(this);
 		forkConfig = new ForkConfig(this);
+		editorNotes = js.Node.require(JsTools.getAssetsDir()+"/js/editor-notes.cjs").createStore();
 	}
 
 	public inline function getProjectDir() {
@@ -702,7 +704,9 @@ class Project {
 	}
 
 	public function clone() : data.Project {
-		return fromJson( filePath.full, toJson(true) );
+		var copy = fromJson( filePath.full, toJson(true) );
+		copy.editorNotes.restore(editorNotes.snapshot());
+		return copy;
 	}
 
 

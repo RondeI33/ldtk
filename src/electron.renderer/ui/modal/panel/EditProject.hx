@@ -141,7 +141,18 @@ class EditProject extends ui.modal.Panel {
 			var old = project.filePath.full;
 			var fp = project.filePath.clone();
 			fp.extension = v ? Const.FILE_EXTENSION : "json";
+			if( NT.fileExists(fp.full+"-fork.json") ) {
+				N.error("A fork companion file already exists at the destination.");
+				updateProjectForm();
+				return;
+			}
 			if( NT.fileExists(old) && NT.renameFile(old, fp.full) ) {
+				if( NT.fileExists(old+"-fork.json") && !NT.renameFile(old+"-fork.json",fp.full+"-fork.json") ) {
+					NT.renameFile(fp.full,old);
+					N.error("Could not rename the fork companion file.");
+					updateProjectForm();
+					return;
+				}
 				App.ME.renameRecentProject(old, fp.full);
 				project.filePath.parseFilePath(fp.full);
 				N.success(L.t._("Changed file extension to ::ext::", { ext:fp.extWithDot }));

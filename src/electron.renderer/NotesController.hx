@@ -1,0 +1,185 @@
+/**
+ * Adapter between the editor's native event/command lifecycle and the
+ * editor-only DOM notes controller. The project owns the model and history.
+ */
+class NotesController extends dn.Process {
+	var owner : page.Editor;
+	var bridge : Dynamic;
+
+	public function new(editor:page.Editor) {
+		super(editor);
+		owner = editor;
+		var module:Dynamic = js.Node.require(JsTools.getAssetsDir()+"/js/editor-notes.cjs");
+		bridge = module.createController({
+			context: getContext,
+			newId: ()->owner.project.generateUniqueId_UUID(),
+			changed: ()->{
+				ui.LastChance.end();
+				owner.needSaving = true;
+				owner.updateTitle();
+				App.ME.requestCpu();
+			},
+			edit: (note:Dynamic, done:Dynamic)->{
+				new ui.modal.dialog.NoteEditor(note,done);
+			},
+			showNotes: ()->setVisible(true),
+			refreshControls: refreshControls,
+			cancelCamera: ()->owner.camera.cancelAllAutoMovements(),
+			pan: (x:Float,y:Float)->{
+				owner.camera.setWorldPos(x,y);
+				App.ME.requestCpu();
+			},
+			zoom: (delta:Float,x:Float,y:Float)->owner.deltaZoom(delta*App.ME.settings.v.mouseWheelSpeed,new Coords(x,y)),
+			wake: ()->App.ME.requestCpu(),
+		});
+	}
+
+	function hasBlockingModal():Bool {
+		for( m in ui.Modal.ALL )
+			if( !m.isClosing() && !Std.isOfType(m,ui.modal.panel.WorldPanel) )
+				return true;
+		return false;
+	}
+
+	function isVisible():Bool {
+		return owner.project!=null && !App.ME.settings.getUiStateBool(Settings.UiState.HideEditorNotes,owner.project);
+	}
+
+	function canInteract():Bool {
+		return owner.project!=null && owner.curWorld!=null && owner.curLevel!=null
+			&& !owner.isLocked() && App.ME.focused && App.ME.hasGlContext
+			&& !owner.hasInputFocus() && !hasBlockingModal()
+			&& !ui.ValuePicker.exists() && !ui.CommandPalette.exists()
+			&& !owner.isCameraPreviewPlacing() && !owner.isSpecialToolActive()
+			&& owner.canStartCameraPlacement();
+	}
+
+	function getContext():Dynamic {
+		if( owner.project==null || owner.curWorld==null || owner.camera==null )
+			return null;
+		var canvas = js.Browser.document.getElementById("webgl");
+		if( canvas==null ) return null;
+		var r = canvas.getBoundingClientRect();
+		var cam = owner.camera;
+		var interactive = canInteract();
+		var readOnly = owner.project.isBackup();
+		return {
+			store:owner.project.editorNotes,
+			world:owner.curWorldIid,
+			visible:isVisible() && !owner.gifMode,
+			readOnly:readOnly,
+			interactive:interactive,
+			editable:interactive && !readOnly,
+			space:App.ME.isKeyDown(K.SPACE),
+			view:{
+				left:r.left,top:r.top,width:r.width,height:r.height,
+				originX:owner.worldRender.root.x,originY:owner.worldRender.root.y,
+				zoom:cam.adjustedZoom,ratio:cam.pixelRatio,scale:Const.SCALE,
+				cameraX:cam.worldX,cameraY:cam.worldY,
+			}
+		};
+	}
+
+	function setVisible(v:Bool) {
+		if( owner.project==null ) return;
+		App.ME.settings.setUiStateBool(Settings.UiState.HideEditorNotes,!v,owner.project);
+		if( !v && bridge!=null ) bridge.reset();
+		refreshControls();
+		if( bridge!=null ) bridge.refresh();
+		App.ME.requestCpu();
+	}
+
+	public function installControls() {
+		var add = owner.jEditOptions.find("li.addEditorNote");
+		var show = owner.jEditOptions.find("li.showEditorNotes");
+		function bind(j:J, action:Void->Void) {
+			j.off(".notes").on("click.notes",(ev:js.jquery.Event)->{
+				ev.preventDefault();ev.stopPropagation();action();
+			}).on("keydown.notes",(ev:js.jquery.Event)->{
+				if( ev.keyCode==K.ENTER || ev.keyCode==K.SPACE ) {
+					ev.preventDefault();ev.stopPropagation();action();
+				}
+			});
+		}
+		bind(add,()->{
+			if( owner.project!=null && owner.project.editorNotes.isBlocked() ) {
+				N.error("Editor notes use an unsupported or damaged format.");
+				return;
+			}
+			if( bridge.arm() ) N.quick("Click anywhere on the map to add a note. Escape cancels.");
+		});
+		bind(show,()->setVisible(!isVisible()));
+		refreshControls();
+	}
+
+	function refreshControls() {
+		if( bridge==null || owner.project==null ) return;
+		var placing:Bool = bridge.isPlacing();
+		var allowed = canInteract() && !owner.project.isBackup() && !owner.project.editorNotes.isBlocked();
+		owner.jEditOptions.find("li.addEditorNote").toggleClass("active",placing)
+			.toggleClass("unsupported",!allowed && !placing)
+			.attr("aria-pressed",Std.string(placing)).attr("aria-disabled",Std.string(!allowed && !placing));
+		owner.jEditOptions.find("li.showEditorNotes").toggleClass("active",isVisible())
+			.attr("aria-pressed",Std.string(isVisible()));
+	}
+
+	public function onCanvasDown(ev:hxd.Event,m:Coords):Bool {
+		if( bridge==null ) return false;
+		var consumed:Bool = bridge.onCanvasDown(ev.button,m.worldXf,m.worldYf,
+			ev.button==2 || App.ME.isKeyDown(K.SPACE));
+		if( consumed ) ev.cancel=true;
+		return consumed;
+	}
+
+	public function consumeRelease():Bool return bridge!=null && bridge.consumeRelease();
+	public function isPlacing():Bool return bridge!=null && bridge.isPlacing();
+	public function cancel() { if( bridge!=null ) bridge.cancel(); }
+	public function reset() { if( bridge!=null ) bridge.reset(); }
+	public function worldRemoved(iid:String) { if( bridge!=null ) bridge.worldRemoved(iid); }
+
+	public function handleKeyPress(key:Int):Bool {
+		if( bridge==null || owner.hasInputFocus() || hasBlockingModal() ) return false;
+		if( key==K.DELETE && bridge.hasContext() ) return bridge.deleteSelected();
+		return bridge.hasContext() || bridge.isPlacing() || bridge.isGesturing();
+	}
+
+	public function handleCommand(cmd:AppCommand):Bool {
+		if( bridge==null ) return false;
+		if( cmd==C_SaveProject || cmd==C_SaveProjectAs ) {
+			if( bridge.isEditing() ) {
+				N.quick("Finish editing the note before saving the project.");
+				return true;
+			}
+			cancel();
+			return false;
+		}
+		if( owner.hasInputFocus() || hasBlockingModal() ) return false;
+		if( cmd==C_Back ) return bridge.escape();
+		if( !bridge.hasContext() && !bridge.isPlacing() && !bridge.isGesturing() ) return false;
+		switch cmd {
+			case C_Undo: if( !bridge.isPlacing() ) bridge.undo(); return true;
+			case C_Redo: if( !bridge.isPlacing() ) bridge.redo(); return true;
+			case C_SelectAll, C_CopySelection, C_PasteSelection, C_FlipX, C_FlipY,
+				C_RotateSelectionClockwise, C_RotateSelectionCounterClockwise,
+				C_MoveLevelToPreviousWorldLayer, C_MoveLevelToNextWorldLayer,
+				C_SaveTileSelection, C_LoadTileSelection, C_NavUp, C_NavDown, C_NavLeft, C_NavRight:
+				return true;
+			case _:
+				return false;
+		}
+	}
+
+	override function postUpdate() {
+		super.postUpdate();
+		if( bridge!=null ) {
+			bridge.refresh();
+			refreshControls();
+		}
+	}
+
+	override function onDispose() {
+		if( bridge!=null ) bridge.dispose();
+		bridge=null;
+		super.onDispose();
+	}
+}

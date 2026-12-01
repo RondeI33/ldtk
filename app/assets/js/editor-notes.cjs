@@ -66,7 +66,7 @@ module.exports = (function notesModule(){
         if(!loaded)return {present:previousPresent,value:clone(previous)};
         return {present,value:clone(section)};
       },
-      markSaved(){dirty=false;loaded=true;},
+      markSaved(){dirty=false;},
       isDirty(){return dirty;},
       isBlocked(){return blocked;},
       revision(){return revision;},
@@ -315,7 +315,7 @@ module.exports = (function notesModule(){
           placing=false;releasePlacement=true;
           const n=newNote(host.newId(),x,y);host.refreshControls();refresh();edit(n,true);return true;
         }
-        if(placing)return false;
+        if(placing){if(button===1){cancel();refresh();return true;}return false;}
         clearSelection();return false;
       },
       consumeRelease(){const r=releasePlacement;releasePlacement=false;return r;},
@@ -329,7 +329,7 @@ module.exports = (function notesModule(){
       deleteSelected(){if(active){if(selected)remove(selected);return true;}return false;},
       undo(){if(!active)return false;if(canEdit()&&!gesture&&!editing)finishChange(store.undo(world));return true;},
       redo(){if(!active)return false;if(canEdit()&&!gesture&&!editing)finishChange(store.redo(world));return true;},
-      worldRemoved(wid){if(store&&store.removeWorld(wid))finishChange(true);},
+      worldRemoved(wid){if(store&&store.removeWorld(wid)){lastRevision=-1;refresh();}},
       isEditing(){return !!editing;},
       dispose(){disposed=true;const g=gesture;gesture=null;if(g)release(g);clearCards();layer.remove();editing=null;}
     };

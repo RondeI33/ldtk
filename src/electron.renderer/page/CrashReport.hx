@@ -101,6 +101,7 @@ class CrashReport extends Page {
 					fp.fileWithExt = unsavedProject.filePath.fileWithExt;
 					var data = ui.ProjectSaver.prepareProjectSavingData(unsavedProject);
 					NT.writeFileString(fp.full, data.projectJsonStr);
+					NT.writeFileString(fp.full+"-fork.json",haxe.Json.stringify(unsavedProject.forkConfig.buildDocument(true),null,"\t"));
 
 					// Save extern levels
 					for(l in data.externLevels) {

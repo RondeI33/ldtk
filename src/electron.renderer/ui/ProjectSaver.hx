@@ -196,20 +196,25 @@ class ProjectSaver extends dn.Process {
 			case SavingMainFile:
 				logState();
 				var ops : Array<ui.modal.Progress.ProgressOp> = [];
+				var failed = false;
 
 				ops.push({
 					label: "Preparing...",
 					cb: ()->{
 						log('  Preparing SavingData...');
-						project.forkConfig.save();
+						if( !project.forkConfig.save(true) ) {
+							failed = true;
+							error(L.t._("Could not save the fork configuration and editor notes. Check the companion JSON file and directory permissions."));
+							return;
+						}
 						savingData = ui.ProjectSaver.prepareProjectSavingData(project);
 					}
 				});
 
-				var failed = false;
 				ops.push({
 					label: "Writing main file...",
 					cb: ()->{
+						if( failed ) return;
 						log('  Writing ${project.filePath.full}...');
 						try NT.writeFileString(project.filePath.full, savingData.projectJsonStr) catch(_) {
 							failed = true;

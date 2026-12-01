@@ -50,6 +50,7 @@ class Editor extends Page {
 
 	public var camera : display.Camera;
 	public var cameraPreview : display.GameCameraPreview;
+	public var notesController : NotesController;
 	public var worldRender : display.WorldRender;
 	public var levelRender : display.LevelRender;
 	public var rulers : display.Rulers;
@@ -131,6 +132,7 @@ class Editor extends Page {
 		cursor = new ui.Cursor();
 		root.add(cursor.root, Const.DP_UI);
 		cameraPreview = new display.GameCameraPreview(this);
+		notesController = new NotesController(this);
 
 		showCanvas();
 		initUI();
@@ -626,6 +628,7 @@ class Editor extends Page {
 
 	override function onKeyPress(keyCode:Int) {
 		super.onKeyPress(keyCode);
+		if( notesController!=null && notesController.handleKeyPress(keyCode) ) return;
 		if( isCameraPreviewPlacing() && !hasInputFocus() && !ui.Modal.hasAnyOpen() )
 			return;
 
@@ -682,6 +685,7 @@ class Editor extends Page {
 
 	override function onAppCommand(cmd:AppCommand) {
 		super.onAppCommand(cmd);
+		if( notesController!=null && notesController.handleCommand(cmd) ) return;
 
 		// A camera inspection must never transform the scene through a shortcut.
 		if( isCameraPreviewPlacing() && !hasInputFocus() && !ui.Modal.hasAnyOpen() )
@@ -770,7 +774,7 @@ class Editor extends Page {
 							return L.t._("Enter a new project file name.");
 
 						var newPath = project.filePath.directoryWithSlash + str + project.filePath.extWithDot;
-						if( NT.fileExists(newPath) )
+						if( NT.fileExists(newPath) || NT.fileExists(newPath+"-fork.json") )
 							return L.t._("This file name is already in use.");
 
 						return null;
@@ -810,9 +814,16 @@ class Editor extends Page {
 							invalidateAllLevelsCache();
 							App.LOG.fileOp('  Saving project...');
 							new ui.ProjectSaver(this, project, (success)->{
-								// Remove old project file
+								if( !success ) {
+									needSaving = true;
+									updateTitle();
+									return; // Preserve original files on any failed save.
+								}
+								// Remove old project and companion only after the new project saved.
 								App.LOG.fileOp('  Deleting old project file...');
 								NT.removeFile(oldProjectFp.full);
+								if( NT.fileExists(oldProjectFp.full+"-fork.json") )
+									NT.removeFile(oldProjectFp.full+"-fork.json");
 								App.ME.unregisterRecentProject(oldProjectFp.full);
 
 								// Success!
@@ -1241,6 +1252,7 @@ class Editor extends Page {
 			return;
 
 		var m = getMouse();
+		if( notesController!=null && notesController.onCanvasDown(ev,m) ) return;
 
 		// On macOS a physical Control+left click may arrive as a secondary click.
 		// Do not let viewport panning consume Ctrl+Shift entity erase.
@@ -1291,6 +1303,7 @@ class Editor extends Page {
 		var m = getMouse();
 
 		panTool.stopUsing(m);
+		if( notesController!=null && notesController.consumeRelease() ) return;
 		if( cameraPreview!=null && cameraPreview.endPlacementGesture() ) return;
 		if( isCameraPreviewPlacing() )
 			return;
@@ -1327,6 +1340,13 @@ class Editor extends Page {
 			// Propagate event to tools & UI components
 			panTool.onMouseMove(ev,m);
 			panTool.onMouseMoveCursor(cursorEvent,m);
+
+			if( notesController!=null && notesController.isPlacing() && !panTool.isRunning() ) {
+				cursor.set(Add);
+				cursor.onMouseMove(m);
+				App.ME.requestCpu(false);
+				return;
+			}
 
 			if( isCameraPreviewPlacing() || cameraPreview!=null && cameraPreview.isPlacementGesture() ) {
 				if( !ev.cancel ) cameraPreview.moveTo(m);
@@ -1762,6 +1782,7 @@ class Editor extends Page {
 		rotationActionsEnabled = null;
 		updateSelectionRotationActions();
 		JsTools.parseComponents(jEditOptions);
+		if( notesController!=null ) notesController.installControls();
 	}
 
 	function updateSelectionRotationActions() {
@@ -2160,8 +2181,11 @@ class Editor extends Page {
 
 		// Save project
 		new ui.ProjectSaver(this, project, (success)->{
-			if( !success )
+			if( !success ) {
+				needSaving = true;
+				updateTitle();
 				N.error("Saving failed!");
+			}
 			else {
 				App.LOG.fileOp('Saved "${project.filePath.fileWithExt}".');
 				N.success('Saved project', project.filePath.fileName);
@@ -2263,6 +2287,13 @@ class Editor extends Page {
 	}
 
 	function onGlobalEvent(e:GlobalEvent) {
+		if( notesController!=null )
+			switch e {
+				case ProjectSelected, WorldSelected(_): notesController.reset();
+				case WorldMode(_), LevelSelected(_): notesController.cancel();
+				case WorldRemoved(w): notesController.worldRemoved(w.iid);
+				case _:
+			}
 		// Logging
 		if( e==null )
 			App.LOG.error("Received null global event!");
@@ -2861,6 +2892,7 @@ class Editor extends Page {
 
 	override function onAppBlur() {
 		super.onAppBlur();
+		if( notesController!=null ) notesController.cancel();
 		onMouseUp();
 		heldVisibilitySet = null;
 

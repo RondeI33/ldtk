@@ -87,6 +87,10 @@
       format: 1, projectIid: p.iid,
       cameraPreview: {origin: 'Joshua', keep: {offset: [13.5, -7.25]}},
       futureMetadata: {keep: ['unrecognized', 42]},
+      editorNotes: {version: 1, worlds: {[p.worlds[0].iid]: {notes: {
+        'compat-note': {x: -160, y: 240, width: 240, height: 140, title: 'Compatibility note',
+          text: 'Editor-only data', collapsed: true, backgroundEnabled: false, backgroundColor: '#FFE08A', futureNoteField: {keep: true}},
+      }}}},
       entities: {[ed.uid]: {identifier: ed.identifier, autoChainBackRefs: [{chainField: 'To', backField: 'From'}], futureEntity: {keep: true}}},
       levels: {
         [first.iid]: {contentShift: {x: -8, y: 32, futureUnits: 'pixels'}, decorAnchor: {x: 19.5, y: -21.25}},

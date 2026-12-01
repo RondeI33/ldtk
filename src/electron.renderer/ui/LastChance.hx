@@ -11,6 +11,8 @@ class LastChance extends dn.Process {
 		CUR = this;
 		var backup = project.toJson(true);
 		var backupPath = project.filePath.full;
+		var notesBackup:Dynamic = project.editorNotes.snapshot();
+		var wasDirty = Editor.ME.needSaving;
 		// Tile transforms are in this in-memory snapshot; capture offsets by IID too.
 		var shiftBackup : Map<String,{x:Int,y:Int}> = new Map();
 		for(w in project.worlds)
@@ -27,6 +29,7 @@ class LastChance extends dn.Process {
 			App.LOG.general('Restored project using LastChance ("$str")');
 			var restored : data.Project = data.Project.fromJson(backupPath, backup);
 			restored.forkConfig.load(false); // In-memory tile orientations belong to this snapshot.
+			restored.editorNotes.restore(notesBackup);
 			for(w in restored.worlds)
 			for(l in w.levels) {
 				var shift = shiftBackup.get(l.iid);
@@ -36,6 +39,10 @@ class LastChance extends dn.Process {
 				}
 			}
 			Editor.ME.selectProject(restored);
+			if( wasDirty || restored.editorNotes.isDirty() ) {
+				Editor.ME.needSaving = true;
+				Editor.ME.updateTitle();
+			}
 			App.LOG.general('Restore complete.');
 			Editor.ME.resetTools();
 			ui.modal.Dialog.closeAll();
@@ -56,7 +63,7 @@ class LastChance extends dn.Process {
 			case WorldMode(_): // Level deletion enters World View; keep Last Chance undo usable.
 			case LevelSelected(l):
 			// Deleting a level is the action LastChance must be able to undo.
-			case LevelRemoved(_):
+			case LevelRemoved(_), WorldRemoved(_):
 			case LayerInstanceSelected(li):
 			case LayerInstanceVisiblityChanged(li):
 			case ToolValueSelected:

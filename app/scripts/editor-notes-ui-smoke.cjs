@@ -1,5 +1,5 @@
 'use strict';
-const {app,Menu}=require('electron'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
+const {app,Menu,clipboard}=require('electron'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'smartive-notes-')),output=path.join(root,'test-results/editor-notes');
 fs.mkdirSync(output,{recursive:true});process.chdir(root);
 app.setPath('userData',tmp);app.setAppPath(root);process.env.LDTK_SMARTIVE_CONTROL_DIR=path.join(tmp,'control');
@@ -7,7 +7,7 @@ app.commandLine.appendSwitch('no-sandbox');
 if(process.platform==='linux'){app.commandLine.appendSwitch('use-gl','angle');app.commandLine.appendSwitch('use-angle','swiftshader');}
 const passed=[],delay=ms=>new Promise(r=>setTimeout(r,ms));
 let running=false;
-const timeout=setTimeout(()=>{console.error('Notes smoke timed out');app.exit(1);},process.platform==='darwin'?300000:180000);
+const timeout=setTimeout(()=>{console.error('Notes smoke timed out');app.exit(1);},process.platform==='darwin'?480000:270000);
 app.on('browser-window-created',(_,win)=>win.webContents.on('did-finish-load',()=>{
  if(running||!win.webContents.getURL().endsWith('/assets/app.html'))return;running=true;
  run(win).then(()=>{clearTimeout(timeout);app.exit(0);}).catch(async e=>{
@@ -40,6 +40,19 @@ async function run(win){
  const move=async p=>{win.webContents.sendInputEvent({type:'mouseMove',...p});await frame();};
  const click=async p=>{await move(p);win.webContents.sendInputEvent({type:'mouseDown',...p,button:'left',clickCount:1});await frame(1);win.webContents.sendInputEvent({type:'mouseUp',...p,button:'left',clickCount:1});await frame(2);};
  const clickSelector=async s=>click(await point(s));
+ const primary=process.platform==='darwin'?'meta':'control',modifierKey=process.platform==='darwin'?'Meta':'Control';
+ const key=async code=>{
+  win.webContents.sendInputEvent({type:'keyDown',keyCode:modifierKey,modifiers:[primary]});await frame(1);
+  win.webContents.sendInputEvent({type:'keyDown',keyCode:code,modifiers:[primary]});await frame(1);
+  win.webContents.sendInputEvent({type:'keyUp',keyCode:code,modifiers:[primary]});
+  win.webContents.sendInputEvent({type:'keyUp',keyCode:modifierKey});await frame(2);
+ };
+ const pastePoint=async(fx=.56,fy=.73)=>{
+  const p=await ev('(()=>{const r=document.getElementById("webgl").getBoundingClientRect();return {x:Math.round(r.left+r.width*'+fx+'),y:Math.round(r.top+r.height*'+fy+')}})()');
+  await move(p);
+  await until('__ldtk.App.ME.lastKnownMouse.pageX==='+p.x+'&&__ldtk.App.ME.lastKnownMouse.pageY==='+p.y,'Native pointer position not delivered');
+  return ev('(()=>{const m='+ed+'.getMouse();return {x:m.get_worldXf(),y:m.get_worldYf()}})()');
+ };
  const command=async name=>{await ev('__ldtk.App.ME.executeAppCommand(__ldtk.enums.AppCommand.'+name+')');await frame();};
  const add=async(p,title,body)=>{
   await clickSelector('li.addEditorNote');
@@ -104,6 +117,67 @@ async function run(win){
  await clickSelector('li.showEditorNotes');assert.equal(await ev('getComputedStyle(document.getElementById("editorNotesOverlay")).display'),'none');
  await clickSelector('li.showEditorNotes');assert.equal((await notes()).length,1);
  pass('Native drag, note history and local visibility');
+ // Real OS clipboard, native keyboard and immediate world-coordinate paste.
+ await clickSelector(card+' .editor-note-title');
+ const original=(await notes())[0];
+ const sceneBefore=await ev('JSON.stringify('+ed+'.get_curLevel().toJson(true,true))');
+ await ev(ed+'.needSaving=false');await key('C');
+ assert(clipboard.readText().includes('CEditorNote'),'Ctrl/Cmd+C did not write the OS clipboard');
+ assert.equal((await notes()).length,1);assert.equal(await ev(ed+'.needSaving'),false,'Copy must not dirty the project');
+ // Escape removes selection without modifying the level; clipboard type
+ // rather than selected-note context must route the next paste.
+ await command('C_Back');await frame();
+ const expected=await pastePoint();await key('V');
+ let copies=await notes();assert.equal(copies.length,2,'One keypress must create exactly one note');
+ const pasted=copies.find(n=>n.iid!==id);
+ assert(pasted);assert(Math.abs(pasted.x-expected.x)<.01&&Math.abs(pasted.y-expected.y)<.01,'Paste did not follow world cursor');
+ assert.deepEqual({...pasted,iid:id,x:original.x,y:original.y},original);
+ assert.equal(await ev('document.querySelector('+JSON.stringify('[data-note-iid="'+pasted.iid+'"]')+').classList.contains("selected")'),true);
+ await key('V');copies=await notes();assert.equal(copies.length,3);assert.equal(new Set(copies.map(n=>n.iid)).size,3);
+ await key('Z');assert.equal((await notes()).length,2);
+ await key('Z');assert.deepEqual(await notes(),[original]);
+ await key('Y');assert.equal((await notes()).length,2);
+ await key('Z');assert.deepEqual(await notes(),[original]);
+ // Select a collapsed note using its sole expand button, without expanding.
+ await clickSelector(card+' button[aria-label="Collapse note"]');
+ const cp=await point(card+' button[aria-label="Expand note"]');await move(cp);
+ win.webContents.sendInputEvent({type:'keyDown',keyCode:'Shift',modifiers:['shift']});
+ win.webContents.sendInputEvent({type:'mouseDown',...cp,button:'left',clickCount:1,modifiers:['shift']});await frame(1);
+ win.webContents.sendInputEvent({type:'mouseUp',...cp,button:'left',clickCount:1,modifiers:['shift']});
+ win.webContents.sendInputEvent({type:'keyUp',keyCode:'Shift'});await frame();
+ assert.equal((await notes())[0].collapsed,true);assert.equal(await ev('document.querySelector('+JSON.stringify(card)+').classList.contains("selected")'),true);
+ // A denied clipboard write must leave the selected source and history untouched.
+ const beforeDeniedCut=await notes();
+ await ev('(()=>{const c=__ldtk.App.ME.clipboard;window.savedNoteWriter=c.copyEditorNote;c.copyEditorNote=()=>false;return true})()');
+ try{await key('X');assert.deepEqual(await notes(),beforeDeniedCut);}
+ finally{await ev('(()=>{__ldtk.App.ME.clipboard.copyEditorNote=window.savedNoteWriter;delete window.savedNoteWriter;return true})()');}
+ await key('X');assert.equal((await notes()).length,0,'Cut did not remove the selected note');
+ await key('Z');assert.equal((await notes()).length,1);assert.equal((await notes())[0].collapsed,true);
+ await key('Y');assert.equal((await notes()).length,0);
+ await pastePoint(.63,.68);await key('V');
+ const cutPaste=(await notes())[0];assert(cutPaste&&cutPaste.iid!==id&&cutPaste.collapsed);
+ assert.equal(cutPaste.backgroundAlpha,original.backgroundAlpha);
+ await key('Z');await key('Z');assert.equal((await notes())[0].iid,id);
+ await clickSelector(card+' button[aria-label="Expand note"]');
+ // Reject note paste in Single Layer Mode, under side panels, and from
+ // ordinary clipboard text. Native clipboard text editing stays native.
+ const clip=clipboard.readText(),baseline=await notes();
+ await ev(ed+'.setSingleLayerMode(true)');await frame();await pastePoint();await key('V');assert.deepEqual(await notes(),baseline);
+ await ev(ed+'.setSingleLayerMode(false)');await frame();
+ await move(await point('li.showEditorNotes'));await key('V');assert.deepEqual(await notes(),baseline);
+ clipboard.writeText('ordinary text');await pastePoint();await key('V');assert.deepEqual(await notes(),baseline);
+ const invalid=clip.split('\n----\n');invalid[2]=JSON.stringify({format:99,note:{}});
+ clipboard.writeText(invalid.join('\n----\n'));await key('V');assert.deepEqual(await notes(),baseline,'Malformed note payload changed map');
+ await clickSelector(card+' button[aria-label="Edit note"]');
+ await until('!!document.querySelector(".noteEditor .noteTitle")','Text edit dialog unavailable');
+ await ev('(()=>{const e=document.querySelector(".noteEditor .noteTitle");e.focus();e.select();return true})()');await frame();
+ await key('C');assert.equal(clipboard.readText(),baseline[0].title,'Text field copy did not remain native');
+ await key('X');assert.equal(await ev('document.querySelector(".noteEditor .noteTitle").value'),'');
+ await key('V');assert.equal(await ev('document.querySelector(".noteEditor .noteTitle").value'),baseline[0].title);
+ await clickSelector('.noteEditor button.cancel');await frame();assert.deepEqual(await notes(),baseline);
+ clipboard.writeText(clip);
+ assert.equal(await ev('JSON.stringify('+ed+'.get_curLevel().toJson(true,true))'),sceneBefore,'Note clipboard modified scene data');
+ pass('Native copy/cut/paste, one-key transactions, collapsed selection, OS text clipboard and restrictions');
  assert.equal(await ev('document.querySelector("li.showEditorNotesInWorld").getAttribute("aria-pressed")'),'false');
  await ev('(()=>{const e='+ed+';e.setWorldMode(true,true);e.camera.setWorldPos(-800,-600);e.camera.setZoom(0.8);e.camera.cancelAllAutoMovements();return true})()');await frame();
  assert.equal(await ev('getComputedStyle(document.getElementById("editorNotesOverlay")).display'),'none','World notes should be hidden by default');
@@ -126,6 +200,10 @@ async function run(win){
  await add(await canvasPoint(),'Outside levels','World coordinates');
  all=await notes();assert.equal(all.length,2);const outside=all.find(n=>n.title==='Outside levels');assert(outside.x<0&&outside.y<0,'Expected negative world coordinates');assert.equal(await ev(ed+'.worldMode'),true);
  pass('World View placement outside level boundaries');
+ const worldBefore=await notes();
+ await pastePoint(.72,.72);await key('V');assert.equal((await notes()).length,3,'Notes should paste in opted-in World View');
+ await key('Z');assert.deepEqual(await notes(),worldBefore);
+ all=await notes();
  await ev('(()=>{const e='+ed+';window.notesSave=null;new __ldtk.classes["ui.ProjectSaver"](e,e.project,ok=>window.notesSave={ok});return true})()');
  await until('window.notesSave!==null','Native ProjectSaver did not finish');assert.equal(await ev('window.notesSave.ok'),true);
  const side=JSON.parse(fs.readFileSync(file+'-fork.json','utf8')),native=JSON.parse(fs.readFileSync(file,'utf8'));
@@ -135,6 +213,15 @@ async function run(win){
  await until('window.notesLoad!==null','Native ProjectLoader did not finish');assert.equal(await ev('window.notesLoad.ok'),true);
  assert.deepEqual((await ev('window.notesLoad.notes')).sort((a,b)=>a.iid.localeCompare(b.iid)),all.sort((a,b)=>a.iid.localeCompare(b.iid)));
  pass('Native ProjectSaver/ProjectLoader round trip, unknown metadata and native format isolation');
+ // A fresh project uses different world and definition IDs. The OS payload
+ // still works because note data is independent of native project definitions.
+ const second=path.join(tmp,'notes-other.ldtk');
+ await ev('cameraPreviewFixture.setup('+JSON.stringify(second)+')');await frame(3);
+ assert.equal((await notes()).length,0);
+ await pastePoint();await key('V');
+ const cross=(await notes())[0];assert(cross&&cross.iid!==id&&cross.collapsed);
+ assert.equal(cross.text,original.text);assert.equal(cross.backgroundAlpha,original.backgroundAlpha);
+ pass('Cross-project note paste with a fresh IID');
  fs.writeFileSync(path.join(output,'results.json'),JSON.stringify({status:'passed',passed,platform:process.platform},null,2));
 }
 require(path.join(root,'assets/main.js'));

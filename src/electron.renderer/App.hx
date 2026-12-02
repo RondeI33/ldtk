@@ -18,6 +18,7 @@ class App extends dn.Process {
 	public var lastKnownMouse : { pageX:Int, pageY:Int };
 	var curPageProcess : Null<Page>;
 	public var settings : Settings;
+	var exclusiveEditorKeys : Map<Int,Bool> = new Map();
 	var jsKeyDowns : Map<Int,Bool> = new Map();
 	var heapsKeyDowns : Map<Int,Bool> = new Map();
 	public var args: dn.Args;
@@ -539,6 +540,7 @@ class App extends dn.Process {
 
 
 	function onKeyUp(keyCode:Int) {
+		exclusiveEditorKeys.remove(keyCode);
 		jsKeyDowns.remove(keyCode);
 		heapsKeyDowns.remove(keyCode);
 
@@ -593,11 +595,16 @@ class App extends dn.Process {
 			if( kb.navKeys!=null && kb.navKeys!=settings.v.navigationKeys )
 				continue;
 
-			// Only the canvas scene commands replace browser copy/paste. Form and
-			// definition editors keep their native clipboard behavior.
-			if( jsEvent!=null && (kb.command==C_CopySelection || kb.command==C_PasteSelection)
-				&& Editor.exists() && Editor.ME.canUseSelectionClipboard() )
-				jsEvent.preventDefault();
+			// DOM and Heaps can deliver the same physical key. Run an owned
+			// clipboard/history command at most once until key-up, while still
+			// preventing the browser's default on its DOM delivery.
+			var exclusive = exclusiveEditorKeys.exists(keyCode) ||
+				(Editor.exists() && Editor.ME.ownsExclusiveEditorKey(kb.command));
+			if( exclusive ) {
+				if( jsEvent!=null ) jsEvent.preventDefault();
+				if( exclusiveEditorKeys.exists(keyCode) ) break;
+				exclusiveEditorKeys.set(keyCode,true);
+			}
 			executeAppCommand(kb.command);
 			break;
 		}
@@ -625,6 +632,7 @@ class App extends dn.Process {
 			case C_Redo:
 			case C_SelectAll:
 			case C_CopySelection:
+			case C_CutSelection:
 			case C_PasteSelection:
 			case C_ZenMode:
 			case C_ShowHelp:
@@ -763,6 +771,7 @@ class App extends dn.Process {
 			return;
 
 		focused = true;
+		exclusiveEditorKeys = new Map();
 		jsKeyDowns = new Map();
 		heapsKeyDowns = new Map();
 		jsMetaKeyDown = false;
@@ -778,6 +787,7 @@ class App extends dn.Process {
 
 		focused = false;
 		overCanvas = false;
+		exclusiveEditorKeys = new Map();
 		jsKeyDowns = new Map();
 		heapsKeyDowns = new Map();
 		jsMetaKeyDown = false;

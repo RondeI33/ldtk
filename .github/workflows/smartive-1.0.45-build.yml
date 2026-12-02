@@ -1,0 +1,26 @@
+name: Build LDTK-Smartive 1.0.45 from master
+
+# Gate all installers on existing native editor and clipboard regressions.
+# Publish without Slack announcements.
+on:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/smartive-1.0.45-build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: smartive-1.0.45-master-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/master'
+    name: Editor note clipboard regressions and v1.0.45 installers
+    uses: ./.github/workflows/ldtk-smartive-1.0.0-release.yml
+    with:
+      force_rebuild: false
+      notify_slack: false
+    secrets: inherit

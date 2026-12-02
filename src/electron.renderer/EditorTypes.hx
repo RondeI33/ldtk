@@ -221,6 +221,7 @@ enum ClipboardType {
 	CRuleGroup;
 	CRule;
 	CSelection;
+	CEditorNote;
 }
 
 typedef CachedIID = {
@@ -307,6 +308,7 @@ enum AppCommand {
 	@k("r") C_ToggleTileRandomMode;
 	@k("[arrows] s, shift s") C_SaveTileSelection;
 	@k("shift l") C_LoadTileSelection;
+	@k("ctrl x") C_CutSelection;
 }
 
 

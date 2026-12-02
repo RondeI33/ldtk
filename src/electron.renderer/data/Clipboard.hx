@@ -143,6 +143,36 @@ class Clipboard {
 		return !isEmpty();
 	}
 
+	/** Notes are self-contained and have no project-scoped definition IDs.
+	    Confirm the OS clipboard write before a caller is allowed to cut. */
+	public function copyEditorNote(payload:Dynamic):Bool {
+		if( !linkToSystem || payload==null ) return false;
+		try {
+			var json = haxe.Json.stringify(payload);
+			if( json==null || json.length==0 ) return false;
+			var raw = [SIGNATURE,Std.string(CEditorNote),json].join(SYS_SEP);
+			electron.Clipboard.writeText(raw);
+			var written = electron.Clipboard.readText();
+			if( StringTools.replace(written,"\r","")!=raw )
+				throw "System clipboard write could not be verified";
+			_lastKnownSys = written;
+			type = CEditorNote;
+			jsonStr = json;
+			jsonObj = haxe.Json.parse(json);
+		}
+		catch(error:Dynamic) {
+			readSystemClipboard();
+			N.error("Could not copy editor note: "+Std.string(error));
+			return false;
+		}
+		N.copied(name);
+		return true;
+	}
+
+	public function getEditorNotePayload():Dynamic {
+		return is(CEditorNote) ? getParsedJson() : null;
+	}
+
 	/** Other clipboard kinds remain available to native definition and text editors. */
 	public function getSelectionForProject(project:Project):Null<Dynamic> {
 		if( project==null || !is(CSelection) )
@@ -175,6 +205,9 @@ class Clipboard {
 			return switch type {
 				case CSelection:
 					"Scene selection";
+
+				case CEditorNote:
+					"Editor note";
 
 				case CRule:
 					var json : data.def.AutoLayerRuleDef = jsonObj;

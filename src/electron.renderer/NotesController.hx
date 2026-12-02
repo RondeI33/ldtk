@@ -13,7 +13,14 @@ class NotesController extends dn.Process {
 		var module:Dynamic = js.Node.require(JsTools.getAssetsDir()+"/js/editor-notes.cjs");
 		bridge = module.createController({
 			context: getContext,
-			newId: ()->owner.project.generateUniqueId_UUID(),
+			newId: ()->{
+				var id=owner.project.generateUniqueId_UUID();
+				while( owner.project.editorNotes.hasIid(id) )
+					id=owner.project.generateUniqueId_UUID();
+				return id;
+			},
+			clearSceneSelection: ()->owner.selectionTool.clear(),
+			writeClipboard: (payload:Dynamic)->App.ME.clipboard.copyEditorNote(payload),
 			changed: ()->{
 				ui.LastChance.end();
 				owner.needSaving = true;
@@ -183,8 +190,81 @@ class NotesController extends dn.Process {
 		return bridge.hasContext() || bridge.isPlacing() || bridge.isGesturing();
 	}
 
+	/** Notes are DOM overlays, so App.overCanvas is false over a note card. */
+	function pointerOnMap():Bool {
+		var m=owner.getMouse();
+		var target=js.Browser.document.elementFromPoint(
+			m.pageX-js.Browser.window.pageXOffset,m.pageY-js.Browser.window.pageYOffset);
+		if( target==null ) return false;
+		var j=new J(target);
+		return j.is("#webgl") || j.closest("#editorNotesOverlay .editor-note").length>0;
+	}
+
+	function nativeTextFocus():Bool {
+		var focused=new J(js.Browser.document.activeElement);
+		return owner.hasInputFocus() || focused.is("input,textarea,select") ||
+			focused.closest('[contenteditable]:not([contenteditable="false"])').length>0;
+	}
+
+	function clipboardContext():Bool {
+		return bridge!=null && owner.project!=null && !nativeTextFocus()
+			&& !hasBlockingModal() && !ui.ValuePicker.exists() && !ui.CommandPalette.exists();
+	}
+
+	/** Same routing predicate used by App to suppress browser defaults and
+	    duplicate DOM/Heaps keyboard events, even when the action is rejected. */
+	public function ownsClipboardCommand(cmd:AppCommand):Bool {
+		if( !clipboardContext() ) return false;
+		switch cmd {
+			case C_CopySelection, C_CutSelection:
+				return bridge.hasContext() || bridge.isPlacing() || bridge.isGesturing();
+			case C_PasteSelection:
+				if( bridge.isPlacing() || bridge.isGesturing() ) return true;
+				if( App.ME.clipboard.is(CEditorNote) )
+					return pointerOnMap() || bridge.hasContext();
+				if( App.ME.clipboard.is(CSelection) && owner.canUseSelectionClipboard() )
+					return false;
+				return bridge.hasContext() || bridge.isPlacing() || bridge.isGesturing();
+			case _:
+				return false;
+		}
+	}
+
+	public function ownsHistoryCommand(cmd:AppCommand):Bool {
+		return (cmd==C_Undo || cmd==C_Redo) && clipboardContext() && bridge.hasContext();
+	}
+
+	function handleClipboardCommand(cmd:AppCommand):Bool {
+		if( !clipboardContext() ) return false;
+		if( cmd==C_PasteSelection && App.ME.clipboard.is(CSelection) && owner.canUseSelectionClipboard()
+			&& !bridge.isPlacing() && !bridge.isGesturing() ) {
+			bridge.clearSelection();
+			return false; // Existing scene/template paste.
+		}
+		if( !ownsClipboardCommand(cmd) ) return false;
+		if( !canInteract() || !isVisible() || owner.project.isBackup() || owner.project.editorNotes.isBlocked()
+			|| bridge.isPlacing() || bridge.isGesturing() || bridge.isEditing() )
+			return true;
+		switch cmd {
+			case C_CopySelection:
+				bridge.copySelected(false);
+			case C_CutSelection:
+				bridge.copySelected(true);
+			case C_PasteSelection:
+				if( App.ME.clipboard.is(CEditorNote) && pointerOnMap() ) {
+					var m=owner.getMouse();
+					if( !bridge.pasteNote(App.ME.clipboard.getEditorNotePayload(),m.worldXf,m.worldYf) )
+						N.error("The copied editor note is invalid.");
+				}
+			case _:
+		}
+		return true;
+	}
+
 	public function handleCommand(cmd:AppCommand):Bool {
 		if( bridge==null ) return false;
+		if( cmd==C_CopySelection || cmd==C_CutSelection || cmd==C_PasteSelection )
+			return handleClipboardCommand(cmd);
 		if( cmd==C_SaveProject || cmd==C_SaveProjectAs ) {
 			if( bridge.isEditing() ) {
 				N.quick("Finish editing the note before saving the project.");
@@ -199,7 +279,7 @@ class NotesController extends dn.Process {
 		switch cmd {
 			case C_Undo: if( !bridge.isPlacing() ) bridge.undo(); return true;
 			case C_Redo: if( !bridge.isPlacing() ) bridge.redo(); return true;
-			case C_SelectAll, C_CopySelection, C_PasteSelection, C_FlipX, C_FlipY,
+			case C_SelectAll, C_FlipX, C_FlipY,
 				C_RotateSelectionClockwise, C_RotateSelectionCounterClockwise,
 				C_MoveLevelToPreviousWorldLayer, C_MoveLevelToNextWorldLayer,
 				C_SaveTileSelection, C_LoadTileSelection, C_NavUp, C_NavDown, C_NavLeft, C_NavRight:

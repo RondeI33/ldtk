@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {createStore,newNote,validSection,projectPoint,worldPoint,cardScale,cardGeometry,backgroundStyle}=require('../assets/js/editor-notes.cjs');
+const {createStore,newNote,validSection,projectPoint,worldPoint,cardScale,cardGeometry,backgroundStyle,encodeClipboardNote,validateClipboardNote,pastedNote}=require('../assets/js/editor-notes.cjs');
 test('world notes create, update, collapse, remove and round-trip without leaking between worlds',()=>{
  const s=createStore();assert(s.load(false,null));
  const n=newNote('note-1',-160,240);n.text='Zażółć\n<literal>';
@@ -65,4 +65,31 @@ test('collapsed notes occupy only a 24 x 22 screen-pixel expand button at every 
   assert.equal(cardGeometry(v,expanded).width,680);assert.equal(cardGeometry(v,expanded).height,400);
   assert(cardGeometry(v,expanded).scale<=1.75);
  }
+});
+
+test('clipboard copies only portable properties and gives every paste independent coordinates and IID',()=>{
+ const original={...newNote('source',-90,44),title:'Title',text:'multiline\nZażółć <literal>',width:340,height:220,collapsed:true,backgroundEnabled:false,backgroundColor:'#001122',backgroundAlpha:.35,foreign:{keep:1}};
+ const payload=encodeClipboardNote(original);
+ assert.equal(payload.format,1);
+ for(const k of ['iid','x','y','foreign'])assert.equal(Object.hasOwn(payload.note,k),false);
+ const a=pastedNote(payload,'a',-3,72),b=pastedNote(payload,'b',33,44);
+ assert.deepEqual(a,{...payload.note,iid:'a',x:-3,y:72});
+ assert.deepEqual(b,{...payload.note,iid:'b',x:33,y:44});
+ a.text='changed';assert.equal(b.text,original.text);
+ assert.equal(payload.note.backgroundAlpha,.35);assert.equal(payload.note.collapsed,true);
+ const s=createStore();s.load(false,null);assert(s.commit('one','source',original));
+ assert(s.hasIid('source'));assert(s.commit('one','source',null));
+ assert(s.commit('two','a',a));assert(s.undo('two'));assert.equal(s.list('two').length,0);
+ assert(s.undo('one'));assert(s.hasIid('source'));assert(s.redo('two'));assert(s.hasIid('a'));
+});
+test('clipboard rejects unsupported or invalid notes and defaults old alpha to opaque',()=>{
+ const payload=encodeClipboardNote(newNote('n',0,0));
+ for(const bad of [null,{}, {format:2,note:payload.note},{format:1,note:{...payload.note,width:-2}},
+  {format:1,note:{...payload.note,text:[]}}, {format:1,note:{...payload.note,backgroundAlpha:1.5}}]){
+  assert.equal(validateClipboardNote(bad),null);assert.equal(pastedNote(bad,'n',1,2),null);
+ }
+ const {backgroundAlpha,...legacy}=payload.note;
+ assert.equal(validateClipboardNote({format:1,note:legacy}).backgroundAlpha,1);
+ assert.equal(pastedNote(payload,'n',NaN,2),null);
+ assert.equal(pastedNote(payload,'__proto__',1,2),null);
 });

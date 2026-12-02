@@ -16,6 +16,24 @@ module.exports = (function notesModule(){
     typeof n.title==='string'&&typeof n.text==='string'&&typeof n.collapsed==='boolean'&&
     typeof n.backgroundEnabled==='boolean'&&color(n.backgroundColor)&&
     (!own(n,'backgroundAlpha')||validAlpha(n.backgroundAlpha));
+  // Clipboard format is deliberately independent of the sidecar schema and
+  // excludes IDs, positions and foreign/project-specific metadata.
+  function validateClipboardNote(payload){
+    if(!object(payload)||payload.format!==1||!object(payload.note))return null;
+    const n=payload.note;
+    if(!validNote({...n,x:0,y:0}))return null;
+    return {title:n.title,text:n.text,width:n.width,height:n.height,collapsed:n.collapsed,
+      backgroundEnabled:n.backgroundEnabled,backgroundColor:n.backgroundColor,backgroundAlpha:backgroundAlpha(n)};
+  }
+  function encodeClipboardNote(n){
+    if(!validNote(n))return null;
+    const note=validateClipboardNote({format:1,note:n});
+    return note?{format:1,note}:null;
+  }
+  function pastedNote(payload,iid,x,y){
+    const note=validateClipboardNote(payload);
+    return note&&key(iid)&&Number.isFinite(x)&&Number.isFinite(y)?{...note,iid,x,y}:null;
+  }
   function validSection(s){
     return object(s)&&s.version===VERSION&&object(s.worlds)&&Object.entries(s.worlds).every(([wid,w])=>
       key(wid)&&object(w)&&object(w.notes)&&Object.entries(w.notes).every(([id,n])=>key(id)&&validNote(n)));
@@ -74,6 +92,7 @@ module.exports = (function notesModule(){
       isDirty(){return dirty;},
       isBlocked(){return blocked;},
       revision(){return revision;},
+      hasIid(id){return !!(present&&!blocked&&Object.values(section.worlds).some(w=>own(w.notes,id)));},
       list(wid){return blocked?[]:Object.entries(notes(wid)).map(([iid,n])=>withAlpha(iid,n));},
       get(wid,id){return blocked||!own(notes(wid),id)?null:withAlpha(id,notes(wid)[id]);},
       commit(wid,id,next){
@@ -158,7 +177,7 @@ module.exports = (function notesModule(){
       return changed;
     }
     function commit(id,n){return store&&world&&finishChange(store.commit(world,id,n));}
-    function select(id){selected=id;active=true;for(const [k,c] of cards)c.el.classList.toggle('selected',k===id);}
+    function select(id){selected=id;active=true;host.clearSceneSelection();for(const [k,c] of cards)c.el.classList.toggle('selected',k===id);}
     function clearSelection(){selected=null;active=false;for(const c of cards.values())c.el.classList.remove('selected');}
     function edit(note,isNew=false){
       if(!canEdit()||editing)return;
@@ -187,7 +206,7 @@ module.exports = (function notesModule(){
     function button(label,title,action){
       const b=document.createElement('button');b.type='button';b.textContent=label;b.title=title;b.setAttribute('aria-label',title);
       b.addEventListener('pointerdown',e=>e.stopPropagation());
-      b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();action();});
+      b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();action(e);});
       return b;
     }
     function cardIsCollapsed(id){return !!cards.get(id)?.note?.collapsed;}
@@ -195,7 +214,10 @@ module.exports = (function notesModule(){
       const el=document.createElement('article');el.className='editor-note';el.dataset.noteIid=id;
       const head=document.createElement('div');head.className='editor-note-header';
       const title=document.createElement('span');title.className='editor-note-title';head.append(title);
-      const collapse=button('−','Collapse note',()=>toggleCollapsed(id));collapse.className='editor-note-collapse';
+      const collapse=button('−','Collapse note',e=>{
+        if(e.shiftKey&&cardIsCollapsed(id)){if(canEdit())select(id);return;}
+        toggleCollapsed(id);
+      });collapse.className='editor-note-collapse';
       const pencil=button('✎','Edit note',()=>{if(canEdit()){select(id);const n=store.get(world,id);if(n)edit(n);}});
       const del=button('×','Delete note',()=>remove(id));
       head.append(collapse,pencil,del);
@@ -230,7 +252,7 @@ module.exports = (function notesModule(){
       const bg=backgroundStyle(n);
       card.el.classList.toggle('no-background',bg.alpha===0);
       card.el.classList.toggle('translucent',bg.alpha<0.65);
-      card.el.classList.toggle('selected',selected===n.iid&&!n.collapsed);
+      card.el.classList.toggle('selected',selected===n.iid);
       card.el.style.setProperty('--note-bg',bg.css);
       card.el.style.setProperty('--note-fg',bg.darkText?'#151922':'#fff');
       card.el.style.setProperty('--note-header-alpha',String(bg.alpha*0.12));
@@ -238,7 +260,7 @@ module.exports = (function notesModule(){
       card.el.style.width=g.width+'px';
       card.el.style.height=g.height+'px';
       card.collapse.textContent=n.collapsed?'+':'−';
-      card.collapse.title=n.collapsed?(n.title||'Note')+' — Expand note':'Collapse note';
+      card.collapse.title=n.collapsed?(n.title||'Note')+' — Expand note (Shift+click to select)':'Collapse note';
       card.collapse.setAttribute('aria-label',n.collapsed?'Expand note':'Collapse note');
       card.title.hidden=n.collapsed;card.pencil.hidden=n.collapsed;card.del.hidden=n.collapsed;
       for(const b of [card.collapse,card.pencil,card.del])b.disabled=readOnly;
@@ -330,8 +352,35 @@ module.exports = (function notesModule(){
       if(g){release(g);lastRevision=-1;}
       placing=false;host.refreshControls();
     }
+    function clipboardReady(){return canEdit()&&!placing&&!editing&&!gesture;}
+    function getSelectedNote(){return api.hasContext()&&selected&&store?store.get(world,selected):null;}
     const api={
       refresh,
+      getSelectedNote,
+      hasSelectedNote(){return getSelectedNote()!==null;},
+      clearSelection,
+      copySelected(cut=false){
+        if(!clipboardReady())return false;
+        const note=getSelectedNote();
+        if(!note)return false;
+        const payload=encodeClipboardNote(note);
+        if(!payload||!host.writeClipboard(payload))return false;
+        // Never delete source on failed/unsupported clipboard write.
+        if(cut){
+          if(!commit(note.iid,null))return false;
+          selected=null;active=true;
+        }
+        return true;
+      },
+      pasteNote(payload,x,y){
+        syncContext();
+        if(!clipboardReady()||!validateClipboardNote(payload)||!Number.isFinite(x)||!Number.isFinite(y))return false;
+        const id=host.newId();
+        if(store.hasIid(id))return false;
+        const note=pastedNote(payload,id,x,y);
+        if(!note||!commit(id,note))return false;
+        select(id);host.wake();return true;
+      },
       arm(){
         const c=syncContext();
         if(!c||!c.editable||store.isBlocked()||editing||gesture)return false;
@@ -369,5 +418,5 @@ module.exports = (function notesModule(){
     };
     return api;
   }
-  return {createStore,newNote,validSection,projectPoint,worldPoint,cardScale,cardGeometry,backgroundStyle,createController};
+  return {createStore,newNote,validSection,projectPoint,worldPoint,cardScale,cardGeometry,backgroundStyle,encodeClipboardNote,validateClipboardNote,pastedNote,createController};
 })();

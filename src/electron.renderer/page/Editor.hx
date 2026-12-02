@@ -549,6 +549,13 @@ class Editor extends Page {
 		return App.ME.hasInputFocus();
 	}
 
+	/** Central predicate for physical shortcut de-duplication in App. */
+	public function ownsExclusiveEditorKey(cmd:AppCommand):Bool {
+		if( notesController!=null && (notesController.ownsClipboardCommand(cmd) || notesController.ownsHistoryCommand(cmd)) )
+			return true;
+		return (cmd==C_CopySelection || cmd==C_PasteSelection) && canUseSelectionClipboard();
+	}
+
 	/** Scene clipboard shortcuts belong to an idle level canvas, not form editing. */
 	public function canUseSelectionClipboard():Bool {
 		if( isCameraPreviewPlacing() || !App.ME.overCanvas || !App.ME.focused || !App.ME.hasGlContext || worldMode || project.isBackup()
@@ -690,7 +697,7 @@ class Editor extends Page {
 		// A camera inspection must never transform the scene through a shortcut.
 		if( isCameraPreviewPlacing() && !hasInputFocus() && !ui.Modal.hasAnyOpen() )
 			switch cmd {
-				case C_Undo, C_Redo, C_SelectAll, C_CopySelection, C_PasteSelection,
+				case C_Undo, C_Redo, C_SelectAll, C_CopySelection, C_CutSelection, C_PasteSelection,
 					C_FlipX, C_FlipY, C_MoveLevelToPreviousWorldLayer, C_MoveLevelToNextWorldLayer,
 					C_RotateSelectionClockwise, C_RotateSelectionCounterClockwise,
 					C_SaveTileSelection, C_LoadTileSelection, C_RunCommand:
@@ -847,6 +854,9 @@ class Editor extends Page {
 
 			case C_CopySelection:
 				selectionTool.copySelectionToClipboard();
+
+			case C_CutSelection:
+				// Note-only cut is consumed by NotesController. Do not delete scene selections.
 
 			case C_PasteSelection:
 				selectionTool.pasteSelectionFromClipboard();

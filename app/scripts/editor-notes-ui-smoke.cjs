@@ -146,6 +146,11 @@ async function run(win){
  win.webContents.sendInputEvent({type:'mouseUp',...cp,button:'left',clickCount:1,modifiers:['shift']});
  win.webContents.sendInputEvent({type:'keyUp',keyCode:'Shift'});await frame();
  assert.equal((await notes())[0].collapsed,true);assert.equal(await ev('document.querySelector('+JSON.stringify(card)+').classList.contains("selected")'),true);
+ // A denied clipboard write must leave the selected source and history untouched.
+ const beforeDeniedCut=await notes();
+ await ev('(()=>{const c=__ldtk.App.ME.clipboard;window.savedNoteWriter=c.copyEditorNote;c.copyEditorNote=()=>false;return true})()');
+ try{await key('X');assert.deepEqual(await notes(),beforeDeniedCut);}
+ finally{await ev('(()=>{__ldtk.App.ME.clipboard.copyEditorNote=window.savedNoteWriter;delete window.savedNoteWriter;return true})()');}
  await key('X');assert.equal((await notes()).length,0,'Cut did not remove the selected note');
  await key('Z');assert.equal((await notes()).length,1);assert.equal((await notes())[0].collapsed,true);
  await key('Y');assert.equal((await notes()).length,0);
@@ -161,6 +166,8 @@ async function run(win){
  await ev(ed+'.setSingleLayerMode(false)');await frame();
  await move(await point('li.showEditorNotes'));await key('V');assert.deepEqual(await notes(),baseline);
  clipboard.writeText('ordinary text');await pastePoint();await key('V');assert.deepEqual(await notes(),baseline);
+ const invalid=clip.split('\n----\n');invalid[2]=JSON.stringify({format:99,note:{}});
+ clipboard.writeText(invalid.join('\n----\n'));await key('V');assert.deepEqual(await notes(),baseline,'Malformed note payload changed map');
  await clickSelector(card+' button[aria-label="Edit note"]');
  await until('!!document.querySelector(".noteEditor .noteTitle")','Text edit dialog unavailable');
  await ev('(()=>{const e=document.querySelector(".noteEditor .noteTitle");e.focus();e.select();return true})()');await frame();

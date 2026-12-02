@@ -219,6 +219,7 @@ class NotesController extends dn.Process {
 			case C_CopySelection, C_CutSelection:
 				return bridge.hasContext() || bridge.isPlacing() || bridge.isGesturing();
 			case C_PasteSelection:
+				if( bridge.isPlacing() || bridge.isGesturing() ) return true;
 				if( App.ME.clipboard.is(CEditorNote) )
 					return pointerOnMap() || bridge.hasContext();
 				if( App.ME.clipboard.is(CSelection) && owner.canUseSelectionClipboard() )

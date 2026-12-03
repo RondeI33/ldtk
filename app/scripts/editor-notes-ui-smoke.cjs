@@ -170,10 +170,25 @@ async function run(win){
  clipboard.writeText(invalid.join('\n----\n'));await key('V');assert.deepEqual(await notes(),baseline,'Malformed note payload changed map');
  await clickSelector(card+' button[aria-label="Edit note"]');
  await until('!!document.querySelector(".noteEditor .noteTitle")','Text edit dialog unavailable');
- await ev('(()=>{const e=document.querySelector(".noteEditor .noteTitle");e.focus();e.select();return true})()');await frame();
- await key('C');assert.equal(clipboard.readText(),baseline[0].title,'Text field copy did not remain native');
- await key('X');assert.equal(await ev('document.querySelector(".noteEditor .noteTitle").value'),'');
- await key('V');assert.equal(await ev('document.querySelector(".noteEditor .noteTitle").value'),baseline[0].title);
+ // Keep the actual Cmd/Ctrl shortcuts: no direct webContents.copy/cut/paste
+ // test substitution. Native edit commands cross the renderer/main boundary
+ // on macOS, so wait for their observable result, not a fixed frame count.
+ const textRoundTrip=async(selector)=>{
+  const quoted=JSON.stringify(selector);
+  const originalText=await ev('(()=>{const e=document.querySelector('+quoted+');e.focus();e.select();return e.value})()');
+  await until('(()=>{const e=document.querySelector('+quoted+');return document.activeElement===e&&e.selectionStart===0&&e.selectionEnd===e.value.length})()','Text field did not acquire full selection: '+selector);
+  clipboard.writeText('native-text-clipboard-sentinel');
+  await key('C');
+  try{await until('require("electron").clipboard.readText()==='+JSON.stringify(originalText),'Text field copy did not remain native: '+selector);}
+  catch(error){throw Error(error.message+'; clipboard='+JSON.stringify(clipboard.readText())+'; selection='+JSON.stringify(await ev('(()=>{const e=document.querySelector('+quoted+');return {active:document.activeElement===e,start:e.selectionStart,end:e.selectionEnd,value:e.value}})()')));}
+  assert.equal(clipboard.readText(),originalText);
+  await key('X');await until('document.querySelector('+quoted+').value===""','Native cut did not clear field: '+selector);
+  assert.equal(clipboard.readText(),originalText);
+  await key('V');await until('document.querySelector('+quoted+').value==='+JSON.stringify(originalText),'Native paste did not restore field: '+selector);
+  assert.deepEqual(await notes(),baseline,'Text clipboard modified world notes');
+ };
+ await textRoundTrip(".noteEditor .noteTitle");
+ await textRoundTrip(".noteEditor .noteBody");
  await clickSelector('.noteEditor button.cancel');await frame();assert.deepEqual(await notes(),baseline);
  clipboard.writeText(clip);
  assert.equal(await ev('JSON.stringify('+ed+'.get_curLevel().toJson(true,true))'),sceneBefore,'Note clipboard modified scene data');

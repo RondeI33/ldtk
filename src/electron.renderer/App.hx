@@ -549,7 +549,48 @@ class App extends dn.Process {
 	}
 
 
+	/** Keep text-field clipboard operations out of the editor command router.
+	    The DOM event is the single source of native text editing on macOS,
+	    including when the app menu contains no standard Edit roles. */
+	function handleNativeTextClipboard(keyCode:Int, ?jsEvent:js.jquery.Event):Bool {
+		var action = switch keyCode {
+			case K.C: "copy";
+			case K.X: "cut";
+			case K.V: "paste";
+			case _: null;
+		}
+		if( action==null ) return false;
+		var primary = jsEvent==null ? isCtrlCmdDown() : (isMac() ? jsEvent.metaKey : jsEvent.ctrlKey);
+		var modified = jsEvent==null
+			? isShiftDown() || isAltDown() || isMacCtrlDown()
+			: jsEvent.shiftKey || jsEvent.altKey || (isMac() ? jsEvent.ctrlKey : jsEvent.metaKey);
+		if( !primary || modified ) return false;
+		// Do not use the frame-cached hasInputFocus() here: a newly opened
+		// dialog can receive the shortcut before the next editor frame.
+		var target = new J(js.Browser.document.activeElement);
+		if( !target.is("textarea,input:not([type]),input[type=text],input[type=search],input[type=url],input[type=email],input[type=tel],input[type=password],input[type=number]")
+			&& target.closest('[contenteditable]:not([contenteditable="false"])').length==0 )
+			return false;
+		if( isMac() && jsEvent!=null ) {
+			jsEvent.preventDefault();
+			IpcRenderer.invoke("smartiveNativeTextClipboard",action).then(
+				(ok:Dynamic)->{
+					if( ok!=true ) LOG.warning("Native text clipboard command was not delivered.");
+					return null;
+				},
+				(error:Dynamic)->{
+					LOG.error("Native text clipboard failed: "+Std.string(error));
+					return null;
+				}
+			);
+		}
+		// Windows/Linux: Chromium handles the unmodified DOM default.
+		// Heaps delivery must never issue an additional scene command.
+		return true;
+	}
+
 	function onKeyPress(keyCode:Int, ?jsEvent:js.jquery.Event) {
+		if( handleNativeTextClipboard(keyCode,jsEvent) ) return;
 		// Propagate to current page
 		if( hasPage() && !curPageProcess.isPaused() )
 			curPageProcess.onKeyPress(keyCode);

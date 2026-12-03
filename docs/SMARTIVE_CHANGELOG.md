@@ -5,6 +5,7 @@
 - Copy, cut and paste world notes with Ctrl+C / Ctrl+X / Ctrl+V (Cmd on macOS). Paste directly at the cursor with a fresh IID, preserving content, dimensions, collapsed state, color and opacity.
 - Support repeated pastes and copying between worlds/projects; Shift+click selects a collapsed note without expanding. Cut is transactional and each paste/cut has its own Undo/Redo entry.
 - Use the existing system clipboard with a dedicated note payload, preserve text and scene clipboard behavior, respect hidden/read-only/Single Layer Mode restrictions, and add native keyboard regressions.
+- Preserve native Cmd+C/X/V in macOS text fields even without standard Edit-menu accelerators, routing only focused text controls through Electron's native editing commands.
 
 # 1.0.44
 

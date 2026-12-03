@@ -60,6 +60,22 @@ class ElectronMain {
 		});
 
 
+		// Cmd+C/X/V on macOS cannot rely on Cocoa Edit menu roles: the
+		// custom app menu intentionally has no scene-stealing edit accelerators.
+		// Execute the native browser edit command for the focused renderer.
+		IpcMain.handle("smartiveNativeTextClipboard", function(ev, command:String) {
+			if( mainWindow==null || ev.sender!=mainWindow.webContents
+				|| ev.sender.isDestroyed() || !ev.sender.isFocused() )
+				return false;
+			switch command {
+				case "copy": ev.sender.copy();
+				case "cut": ev.sender.cut();
+				case "paste": ev.sender.paste();
+				case _: return false;
+			}
+			return true;
+		});
+
 		// *** sendSync/on *****************************************************
 	}
 

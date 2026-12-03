@@ -504,7 +504,12 @@ class App extends dn.Process {
 
 	function onJsKeyDown(ev:js.jquery.Event) {
 		var wasDown = isKeyDown(ev.keyCode);
-		syncDomModifiers(ev);
+		if( isDomEditorKey(ev.keyCode) ) {
+			syncDomModifiers(ev);
+			_inputFocusCache=null;
+		}
+		else
+			jsMetaKeyDown=ev.metaKey;
 		if( ev.keyCode==K.TAB && !ui.Modal.hasAnyOpen() && !hasInputFocus() )
 			ev.preventDefault();
 
@@ -518,7 +523,7 @@ class App extends dn.Process {
 	}
 
 	function onJsKeyUp(ev:js.jquery.Event) {
-		syncDomModifiers(ev);
+		jsMetaKeyDown=ev.metaKey;
 		onKeyUp(ev.keyCode);
 	}
 
@@ -636,10 +641,14 @@ class App extends dn.Process {
 		if( handleNativeTextClipboard(keyCode,jsEvent) ) return;
 		// Use the current DOM flags for clipboard and ordinary X/Y/Z shortcuts
 		// alike, rather than a potentially stale modifier state.
-		var shift = jsEvent==null ? isShiftDown() : jsEvent.shiftKey;
-		var primary = jsEvent==null ? isCtrlCmdDown() : (isMac() ? jsEvent.metaKey : jsEvent.ctrlKey);
-		var macCtrl = jsEvent==null ? isMacCtrlDown() : isMac() && jsEvent.ctrlKey;
-		var alt = jsEvent==null ? isAltDown() : jsEvent.altKey;
+		// Limit authoritative modifier reconciliation to the DOM-only
+		// clipboard/rotation letters. Other commands and held mouse
+		// gestures retain the established native key-state lifecycle.
+		var domShortcut = jsEvent!=null && isDomEditorKey(keyCode);
+		var shift = domShortcut ? jsEvent.shiftKey : isShiftDown();
+		var primary = domShortcut ? (isMac() ? jsEvent.metaKey : jsEvent.ctrlKey) : isCtrlCmdDown();
+		var macCtrl = domShortcut ? isMac() && jsEvent.ctrlKey : isMacCtrlDown();
+		var alt = domShortcut ? jsEvent.altKey : isAltDown();
 		// Propagate to current page
 		if( hasPage() && !curPageProcess.isPaused() )
 			curPageProcess.onKeyPress(keyCode);

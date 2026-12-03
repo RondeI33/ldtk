@@ -47,3 +47,7 @@
 #page.editor .editor-note-context-menu button:not(:disabled):hover,#page.editor .editor-note-context-menu button:not(:disabled):focus-visible{background:#46536b;outline:none}
 #page.editor .editor-note-context-menu button:disabled{opacity:.42;cursor:default}
 #page.editor .note-context-shortcut{font-size:11px;color:#b5c3d9}
+
+/* Notes Mode is explicit; inactive cards never receive canvas input. */
+#page.editor:not(.notesMode) #editorNotesOverlay .editor-note{pointer-events:none}
+#page.editor #editingOptions .addEditorNote.active .editorNoteIcon{color:#ffdc81}

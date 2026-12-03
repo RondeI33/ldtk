@@ -106,7 +106,7 @@ class Editor extends Page {
 
 		// Events
 		App.ME.jBody
-			.on("mouseup.client", function(ev:js.jquery.Event) onMouseUp(ev.button==2) )
+			.on("mouseup.client", function(_) onMouseUp() )
 			.on("mouseleave.client", function(_) onMouseUp() );
 
 		Boot.ME.s2d.addEventListener( onHeapsEvent );
@@ -1122,6 +1122,7 @@ class Editor extends Page {
 	}
 
 	public function setSpecialTool(t:Tool<Dynamic>) {
+		if( notesController!=null ) notesController.setModeEnabled(false);
 		clearSpecialTool();
 		specialTool = t;
 		updateTool();
@@ -1227,7 +1228,7 @@ class Editor extends Page {
 
 		switch e.kind {
 			case EPush: onMouseDown(e);
-			case ERelease: onMouseUp(e.button==1);
+			case ERelease: onMouseUp();
 			case EMove: onMouseMove(e);
 			case EOver:
 			case EOut: onMouseUp();
@@ -1266,12 +1267,6 @@ class Editor extends Page {
 			return;
 
 		var m = getMouse();
-		if( notesController!=null && notesController.deferMapPasteClick(ev,m) ) return;
-		startMouseDown(ev,m);
-	}
-
-	/** Shared by a normal press and a deferred secondary drag. */
-	function startMouseDown(ev:hxd.Event,m:Coords) {
 		if( notesController!=null && notesController.onCanvasDown(ev,m) ) return;
 
 		// On macOS a physical Control+left click may arrive as a secondary click.
@@ -1319,35 +1314,11 @@ class Editor extends Page {
 			N.error("Backup files should not be edited directly");
 	}
 
-	/** Replay a deferred secondary press without passing through the
-	    note menu decision again. */
-	function beginDeferredSecondaryDrag(start:Coords) {
-		var down = new hxd.Event(EPush);
-		down.button = 1;
-		startMouseDown(down,start);
-	}
-
-	function onMouseUp(allowNoteMenu=false) {
+	function onMouseUp() {
 		var m = getMouse();
 
-		if( notesController!=null && notesController.hasDeferredMapClick() ) {
-			if( !allowNoteMenu ) {
-				notesController.cancelDeferredMapClick();
-				return;
-			}
-			// A coalesced move may first become visible on mouse-up. Never
-			// mistake that for a click or erase only the final grid cell.
-			var start = notesController.takeDeferredDrag(m);
-			if( start!=null )
-				beginDeferredSecondaryDrag(start);
-			else {
-				notesController.finishDeferredMapClick();
-				return;
-			}
-		}
-
 		panTool.stopUsing(m);
-		if( notesController!=null && notesController.consumeRelease() ) return;
+		if( notesController!=null && (notesController.consumeRelease() || notesController.isModeEnabled()) ) return;
 		if( cameraPreview!=null && cameraPreview.endPlacementGesture() ) return;
 		if( isCameraPreviewPlacing() )
 			return;
@@ -1377,12 +1348,6 @@ class Editor extends Page {
 
 		var m = getMouse();
 
-		if( notesController!=null && notesController.hasDeferredMapClick() ) {
-			var start = notesController.takeDeferredDrag(m);
-			if( start==null ) return;
-			beginDeferredSecondaryDrag(start);
-		}
-
 		if( !isLocked() ) {
 			// Create a separate cancelable event for cursor update
 			var cursorEvent = new hxd.Event(EMove);
@@ -1391,8 +1356,8 @@ class Editor extends Page {
 			panTool.onMouseMove(ev,m);
 			panTool.onMouseMoveCursor(cursorEvent,m);
 
-			if( notesController!=null && notesController.isPlacing() && !panTool.isRunning() ) {
-				cursor.set(Add);
+			if( notesController!=null && notesController.isModeEnabled() ) {
+				if( !panTool.isRunning() ) cursor.set(Add);
 				cursor.onMouseMove(m);
 				App.ME.requestCpu(false);
 				return;
@@ -1544,7 +1509,6 @@ class Editor extends Page {
 
 	public var lastMouseWheelDelta = 0.;
 	override function onAppMouseWheel(delta:Float) {
-		if( notesController!=null ) notesController.cancelDeferredMapClick();
 		super.onAppMouseWheel(delta);
 		lastMouseWheelDelta = delta;
 	}
@@ -2083,6 +2047,7 @@ class Editor extends Page {
 				N.quick("Finish the current gesture before opening camera preview");
 				return;
 			}
+			if( notesController!=null ) notesController.setModeEnabled(false);
 			if( ui.ValuePicker.exists() ) ui.ValuePicker.ME.cancel();
 			// Preserve selected elements and the active drawing tool. Camera
 			// placement is a transient overlay, not a new authoring tool.
@@ -2352,7 +2317,6 @@ class Editor extends Page {
 			switch e {
 				case ProjectSelected, WorldSelected(_): notesController.reset();
 				case WorldMode(_), LevelSelected(_): notesController.cancel();
-				case LayerInstanceSelected(_): notesController.cancelDeferredMapClick();
 				case WorldRemoved(w): notesController.worldRemoved(w.iid);
 				case _:
 			}
@@ -2981,7 +2945,7 @@ class Editor extends Page {
 
 	override function onAppMouseUp() {
 		super.onAppMouseUp();
-		onMouseUp(App.ME.lastMouseUpButton==2);
+		onMouseUp();
 		heldVisibilitySet = null;
 	}
 

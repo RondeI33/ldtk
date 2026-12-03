@@ -155,7 +155,7 @@ module.exports = (function notesModule(){
     const layer=document.createElement('div');layer.id='editorNotesOverlay';
     document.querySelector('#page').prepend(layer);
     const cards=new Map();
-    let store=null,world=null,selected=null,active=false,placing=false,editing=null,gesture=null,releasePlacement=false;
+    let store=null,world=null,selected=null,active=false,editing=null,gesture=null,releasePlacement=false;
     let lastRevision=-1,lastView='',lastContext='',lastBounds='',disposed=false,menu=null;
     const canvas=()=>document.getElementById('webgl');
     const context=()=>host.context();
@@ -185,7 +185,12 @@ module.exports = (function notesModule(){
       if(focused?.closest('#editorNotesOverlay'))focused.blur();
       for(const [k,c] of cards)c.el.classList.toggle('selected',k===id);
     }
-    function clearSelection(){selected=null;active=false;for(const c of cards.values())c.el.classList.remove('selected');}
+    function clearSelection(){
+      selected=null;active=false;
+      const focused=document.activeElement;
+      if(focused?.closest('#editorNotesOverlay'))focused.blur();
+      for(const c of cards.values())c.el.classList.remove('selected');
+    }
     function edit(note,isNew=false){
       if(!canEdit()||editing)return;
       const token={store,world,id:note.iid};editing=token;
@@ -305,7 +310,8 @@ module.exports = (function notesModule(){
       const note=id==null?null:store.get(world,id);
       if(id!=null&&!note)return false;
       const canPaste=!!validateClipboardNote(payload===undefined?host.readClipboard():payload);
-      if(!note&&!canPaste)return false;
+      // In Notes Mode the map menu may show a disabled Paste action; it
+      // must never fall back to erasing just because the clipboard is empty.
       closeMenu();
       if(note)select(id);
       host.cancelCamera();
@@ -359,8 +365,8 @@ module.exports = (function notesModule(){
       const visible=!!(c&&store&&world&&v&&c.visible&&v.zoom>0&&v.width>0&&v.height>0);
       const display=visible?'':'none';if(layer.style.display!==display)layer.style.display=display;
       if(menu&&(!visible||!c.editable||c.space||store!==menu.store||world!==menu.world))closeMenu();
-      if(!visible||c.notesLocked){
-        if(gesture||placing)cancel();
+      if(!visible||c.notesLocked||!c.modeEnabled){
+        if(gesture)cancel();
         if(active)clearSelection();
         if(!visible)return;
       }
@@ -368,7 +374,7 @@ module.exports = (function notesModule(){
       if(bounds!==lastBounds){
         layer.style.left=v.left+'px';layer.style.top=v.top+'px';layer.style.width=v.width+'px';layer.style.height=v.height+'px';lastBounds=bounds;
       }
-      layer.classList.toggle('passthrough',!c.interactive||c.notesLocked||c.space||placing);
+      layer.classList.toggle('passthrough',!c.interactive||c.notesLocked||!c.modeEnabled||c.space);
       const rev=store.revision(),flag=String(c.readOnly||store.isBlocked());
       const changed=rev!==lastRevision||flag!==lastContext;
       if(changed){
@@ -389,7 +395,7 @@ module.exports = (function notesModule(){
     }
     function startGesture(e,id,kind,target){
       const c=current();
-      if(!c||!c.interactive||gesture||editing||placing||e.target.closest('button'))return;
+      if(!c||!c.interactive||gesture||editing||e.target.closest('button'))return;
       if(e.button===1||e.button===0&&c.space)kind='pan';
       else if(e.button!==0||!canEdit())return;
       const note=store.get(world,id);if(!note||kind==='resize'&&note.collapsed)return;
@@ -405,7 +411,7 @@ module.exports = (function notesModule(){
     function moveGesture(e){
       const g=gesture,c=current();if(!g||g.pointer!==e.pointerId||!c)return;
       e.preventDefault();e.stopPropagation();
-      if(!c.visible||c.notesLocked){cancel();return;}
+      if(!c.visible||c.notesLocked||!c.modeEnabled){cancel();return;}
       if(g.kind==='pan'){host.pan(g.cameraX-(e.clientX-g.x)/g.worldScale,g.cameraY-(e.clientY-g.y)/g.worldScale);return;}
       if(!canEdit()){cancel();return;}
       if(g.kind==='drag'){
@@ -432,9 +438,9 @@ module.exports = (function notesModule(){
     function cancel(){
       const g=gesture;gesture=null;
       if(g){release(g);lastRevision=-1;}
-      closeMenu();placing=false;host.refreshControls();
+      closeMenu();host.refreshControls();
     }
-    function clipboardReady(){return canEdit()&&!placing&&!editing&&!gesture;}
+    function clipboardReady(){return canEdit()&&!editing&&!gesture;}
     function getSelectedNote(){return api.hasContext()&&selected&&store?store.get(world,selected):null;}
     const api={
       refresh,
@@ -471,49 +477,32 @@ module.exports = (function notesModule(){
         if(!note||!commit(id,note))return false;
         select(id);host.wake();return true;
       },
-      arm(){
-        const c=syncContext();
-        if(!c||!c.editable||store.isBlocked()||editing||gesture)return false;
-        if(placing){cancel();refresh();return false;}
-        if(!c.visible)host.showNotes();
-        clearSelection();placing=true;host.cancelCamera();host.refreshControls();refresh();return true;
-      },
-      isPlacing(){return placing;},
       isGesturing(){return !!gesture;},
-      hasContext(){const c=current();return !!(active&&c&&c.visible&&!c.notesLocked);},
-      canOpenMapPasteMenu(){
-        syncContext();
-        return !menu&&clipboardReady()&&!!validateClipboardNote(host.readClipboard());
-      },
-      openMapPasteMenu(clientX,clientY,x,y){
-        syncContext();
-        return openClipboardMenu(null,clientX,clientY,x,y);
-      },
-      onCanvasDown(button,x,y,panning){
-        syncContext();
-        if(menu)closeMenu();
-        if(panning)return false;
-        if(placing&&button===0&&canEdit()){
-          placing=false;releasePlacement=true;
-          const n=newNote(host.newId(),x,y);host.refreshControls();refresh();edit(n,true);return true;
-        }
-        if(placing){if(button===0||button===1){releasePlacement=true;cancel();refresh();return true;}return false;}
-        // Secondary-click versus drag is decided by the editor's mouse
-        // lifecycle. A replayed press must always reach its native tool.
-        clearSelection();return false;
+      hasContext(){const c=current();return !!(active&&c&&c.modeEnabled&&c.visible&&!c.notesLocked);},
+      onCanvasDown(button,x,y,panning,clientX,clientY){
+        const c=syncContext();
+        if(!c?.modeEnabled||panning||button!==0&&button!==1)return false;
+        releasePlacement=true;
+        if(menu){closeMenu();return true;}
+        if(!clipboardReady())return true;
+        host.cancelCamera();
+        clearSelection();
+        if(button===0)edit(newNote(host.newId(),x,y),true);
+        else openClipboardMenu(null,clientX,clientY,x,y);
+        return true;
       },
       consumeRelease(){const r=releasePlacement;releasePlacement=false;return r;},
       cancel(){cancel();refresh();},
       reset(){cancel();editing=null;releasePlacement=false;clearSelection();lastRevision=-1;refresh();},
       escape(){
         if(closeMenu())return true;
-        if(placing||gesture){cancel();refresh();return true;}
+        if(gesture){cancel();refresh();return true;}
         if(active&&!editing){clearSelection();return true;}
         return false;
       },
       deleteSelected(){if(api.hasContext()){if(selected)remove(selected);return true;}return false;},
-      undo(){if(!api.hasContext())return false;if(canEdit()&&!gesture&&!editing)finishChange(store.undo(world));return true;},
-      redo(){if(!api.hasContext())return false;if(canEdit()&&!gesture&&!editing)finishChange(store.redo(world));return true;},
+      undo(){if(!current()?.modeEnabled)return false;if(canEdit()&&!gesture&&!editing)finishChange(store.undo(world));return true;},
+      redo(){if(!current()?.modeEnabled)return false;if(canEdit()&&!gesture&&!editing)finishChange(store.redo(world));return true;},
       worldRemoved(wid){if(store&&store.removeWorld(wid)){lastRevision=-1;refresh();}},
       isEditing(){return !!editing;},
       dispose(){disposed=true;closeMenu();const g=gesture;gesture=null;if(g)release(g);clearCards();layer.remove();editing=null;}

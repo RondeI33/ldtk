@@ -8,7 +8,7 @@ permissions:
 jobs:
   inspect:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - name: Locate official logo on the studio website
         shell: bash
@@ -34,7 +34,7 @@ jobs:
                   if len(data)>limit: raise ValueError('Asset exceeds size limit')
                   return res.geturl(),res.headers.get_content_type(),data
           candidates={}
-          for page in ['https://smartive.games/en/','https://smartive.games/en/press-kit/']:
+          for page in ['https://smartive.games/','https://smartive.games/pl/','https://www.smartive.games/','https://smartive.games/en','https://ditherparadox.com/','https://ditherparadox.com/pl/']:
               try:
                   final,typ,data=download(page,2000000)
                   html=data.decode('utf-8','replace')
@@ -42,7 +42,7 @@ jobs:
                   print('PAGE',final,typ)
                   for item in parser.images:
                       print('IMAGE',json.dumps(item,ensure_ascii=True)[:1500])
-                      if re.search(r'logo|brand|smartive.games',json.dumps(item),re.I):
+                      if re.search(r'logo|brand|smartive',json.dumps(item),re.I):
                           url=item.get('src') or item.get('data-src') or item.get('href')
                           if url and not url.startswith(('data:','#')):
                               candidates[urllib.parse.urljoin(final,url)]=item

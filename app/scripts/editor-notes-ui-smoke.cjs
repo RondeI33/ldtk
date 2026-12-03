@@ -194,7 +194,13 @@ async function run(win){
  const menuAnchor=await pastePoint(.72,.74);
  const mp=await ev('({x:__ldtk.App.ME.lastKnownMouse.pageX,y:__ldtk.App.ME.lastKnownMouse.pageY})');
  assert.equal(await ev('document.elementFromPoint('+mp.x+','+mp.y+')?.id'),'webgl','Paste menu test target is covered');
- await rightClick({x:mp.x,y:mp.y});assert(await menuVisible(),'Map right-click did not offer note paste');
+ // The map menu must appear only on release, not consume a potential
+ // eraser drag at mouse-down.
+ await move({x:mp.x,y:mp.y});
+ win.webContents.sendInputEvent({type:'mouseDown',x:mp.x,y:mp.y,button:'right',clickCount:1});await frame(1);
+ assert(!await menuVisible(),'Map paste menu opened before distinguishing click and drag');
+ win.webContents.sendInputEvent({type:'mouseUp',x:mp.x,y:mp.y,button:'right',clickCount:1});await frame(2);
+ assert(await menuVisible(),'Map right-click did not offer note paste');
  await menuAction('paste');
  let menuCopies=await notes();assert.equal(menuCopies.length,2);
  const menuPasted=menuCopies.find(n=>n.iid!==id);

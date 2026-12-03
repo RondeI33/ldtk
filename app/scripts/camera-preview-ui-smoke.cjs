@@ -341,11 +341,28 @@ async function run(win) {
   assert.equal((await call('serial')).json,painted.json,'Redo did not restore the tile stroke');
   await pass('Native undo and redo remain functional while Joshua is locked');
 
-  await drag(await call('screen',320,160),await call('screen',448,160),'right');
-  assert.notEqual((await call('serial')).json,painted.json,'Eraser did not change the painted tiles');
-  await key('z',[primaryModifier]);
-  assert.equal((await call('serial')).json,painted.json,'Undo did not restore erased tiles');
-  await pass('Right-drag eraser and its Undo run through the normal tools');
+  // macOS keeps the OS clipboard between Electron processes. Deliberately
+  // install a valid note payload on both OSes: this is a real workflow, not
+  // a fixture that should be made to pass by clearing the clipboard.
+  const beforeNoteClipboard=clipboard.readText();
+  try {
+    assert.equal(await ev('__ldtk.App.ME.clipboard.copyEditorNote({format:1,note:{title:"Eraser regression",text:"Keep on clipboard",width:200,height:112,collapsed:false,backgroundEnabled:true,backgroundColor:"#FFE08A",backgroundAlpha:1}})'),true);
+    assert(clipboard.readText().includes('CEditorNote'));
+    const eraseStart=await call('screen',320,160),eraseEnd=await call('screen',448,160);
+    await click(eraseStart,'right');
+    assert.equal(await ev('!!document.querySelector(".editor-note-context-menu [data-note-action=paste]")'),true,'Right-click did not open note paste on painted cells');
+    assert.deepEqual(await call('serial'),painted,'A paste-menu click edited the scene or its history');
+    await key('Escape');
+    assert.equal(await ev('!!document.querySelector(".editor-note-context-menu")'),false,'Escape did not dismiss note paste menu');
+    await drag(eraseStart,eraseEnd,'right');
+    assert.equal(await ev('!!document.querySelector(".editor-note-context-menu")'),false,'Right-drag incorrectly opened note paste menu');
+    assert.notEqual((await call('serial')).json,painted.json,'Eraser did not change the painted tiles');
+    assert.deepEqual(await ev('Array.from({length:9},(_,i)=>cameraPreviewFixture.editor().get_curLayerInstance().getIntGrid(20+i,10))'),Array(9).fill(0),'Deferred eraser missed the origin or left gaps');
+    await key('z',[primaryModifier]);
+    assert.equal((await call('serial')).json,painted.json,'Undo did not restore erased tiles');
+    assert(clipboard.readText().includes('CEditorNote'),'Eraser altered note clipboard');
+    await pass('Right-click opens note paste without editing; right-drag erases the entire stroke and Undo restores it even with a note in clipboard');
+  } finally { clipboard.writeText(beforeNoteClipboard); }
 
   // Include the freshly painted cells. An empty-area Alt drag has no selection when empty-space selection is off.
   await drag(await call('screen',310,152),await call('screen',465,180),'left',['alt','shift']);

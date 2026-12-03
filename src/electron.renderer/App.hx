@@ -17,6 +17,7 @@ class App extends dn.Process {
 
 	public var lastKnownMouse : { pageX:Int, pageY:Int };
 	public var pointerHasModifiers(default,null) = false;
+	public var lastMouseUpButton(default,null):Int = -1;
 	var curPageProcess : Null<Page>;
 	public var settings : Settings;
 	var exclusiveEditorKeys : Map<Int,Bool> = new Map();
@@ -98,6 +99,14 @@ class App extends dn.Process {
 		// Leave the established primary-button scene input path untouched.
 		win.addEventListener("mousedown",(ev:js.html.MouseEvent)->{
 			pointerHasModifiers = ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey;
+			if( ev.button==2 ) {
+				lastKnownMouse.pageX = ev.pageX;
+				lastKnownMouse.pageY = ev.pageY;
+			}
+		},true);
+		// Preserve the final secondary-click location even when Chromium
+		// delivers mouse-up without a preceding mouse-move.
+		win.addEventListener("mouseup",(ev:js.html.MouseEvent)->{
 			if( ev.button==2 ) {
 				lastKnownMouse.pageX = ev.pageX;
 				lastKnownMouse.pageY = ev.pageY;
@@ -834,6 +843,7 @@ class App extends dn.Process {
 	}
 
 	function onAppMouseUp(e:js.jquery.Event) {
+		lastMouseUpButton = e.button;
 		mouseButtonDowns.remove(e.button);
 		if( hasPage() && !curPageProcess.isPaused() )
 			curPageProcess.onAppMouseUp();

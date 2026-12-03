@@ -481,7 +481,15 @@ module.exports = (function notesModule(){
       isPlacing(){return placing;},
       isGesturing(){return !!gesture;},
       hasContext(){const c=current();return !!(active&&c&&c.visible&&!c.notesLocked);},
-      onCanvasDown(button,x,y,panning,clientX,clientY,menuAllowed=true){
+      canOpenMapPasteMenu(){
+        syncContext();
+        return !menu&&clipboardReady()&&!!validateClipboardNote(host.readClipboard());
+      },
+      openMapPasteMenu(clientX,clientY,x,y){
+        syncContext();
+        return openClipboardMenu(null,clientX,clientY,x,y);
+      },
+      onCanvasDown(button,x,y,panning){
         syncContext();
         if(menu)closeMenu();
         if(panning)return false;
@@ -490,15 +498,8 @@ module.exports = (function notesModule(){
           const n=newNote(host.newId(),x,y);host.refreshControls();refresh();edit(n,true);return true;
         }
         if(placing){if(button===0||button===1){releasePlacement=true;cancel();refresh();return true;}return false;}
-        // Unmodified right-click on the map is a note action only when
-        // a usable note is in the clipboard. Otherwise existing tools
-        // (including erase and modified gestures) keep their normal input.
-        if(button===1&&menuAllowed&&clipboardReady()){
-          const payload=host.readClipboard();
-          if(validateClipboardNote(payload)&&openClipboardMenu(null,clientX,clientY,x,y,payload)){
-            releasePlacement=true;return true;
-          }
-        }
+        // Secondary-click versus drag is decided by the editor's mouse
+        // lifecycle. A replayed press must always reach its native tool.
         clearSelection();return false;
       },
       consumeRelease(){const r=releasePlacement;releasePlacement=false;return r;},

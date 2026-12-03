@@ -1,7 +1,7 @@
 name: Build LDTK-Smartive 1.0.46 from master
 
-# Retry 3: route only note-owned clipboard/history commands through capture;
-# preserve the established camera/scene Undo and template keyboard lifecycle.
+# Retry 4: distinguish map paste clicks from native right-drag erasing.
+# Retain the complete cross-platform regression suite.
 # Native notes, clipboard, and existing editor regressions gate publication.
 # Notify Slack only after the stable release has all platform installers.
 on:

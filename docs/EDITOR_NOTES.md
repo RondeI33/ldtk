@@ -15,3 +15,5 @@ Select a note and use Ctrl+C to copy or Ctrl+X to cut (Cmd on macOS). For a coll
 ### Context menu and repeated clipboard operations
 
 Right-click an expanded or collapsed note to select it and open **Copy note**, **Cut note**, or **Paste note here**. With a valid note in the system clipboard, an unmodified right-click on the map offers **Paste note here**, using the position where the menu opened rather than where the action button was clicked. When there is no note payload, normal scene right-click behavior is unchanged; modified mouse gestures remain available. Escape or clicking outside dismisses the menu. Both keyboard and menu actions use the same validated clipboard and undoable model transactions. Repeated shortcuts no longer depend on a window focus change or a previous key-up event.
+
+A map right-click with a note in the clipboard opens the paste menu on release; moving at least four screen pixels while holding the secondary button instead starts the normal scene drag/eraser from the original press. A click does not modify scene data, and an eraser drag remains one native undoable stroke even with a note on the clipboard.

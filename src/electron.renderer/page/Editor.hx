@@ -106,7 +106,7 @@ class Editor extends Page {
 
 		// Events
 		App.ME.jBody
-			.on("mouseup.client", function(_) onMouseUp() )
+			.on("mouseup.client", function(ev:js.jquery.Event) onMouseUp(ev.button==2) )
 			.on("mouseleave.client", function(_) onMouseUp() );
 
 		Boot.ME.s2d.addEventListener( onHeapsEvent );
@@ -1227,7 +1227,7 @@ class Editor extends Page {
 
 		switch e.kind {
 			case EPush: onMouseDown(e);
-			case ERelease: onMouseUp();
+			case ERelease: onMouseUp(e.button==1);
 			case EMove: onMouseMove(e);
 			case EOver:
 			case EOut: onMouseUp();
@@ -1266,6 +1266,12 @@ class Editor extends Page {
 			return;
 
 		var m = getMouse();
+		if( notesController!=null && notesController.deferMapPasteClick(ev,m) ) return;
+		startMouseDown(ev,m);
+	}
+
+	/** Shared by a normal press and a deferred secondary drag. */
+	function startMouseDown(ev:hxd.Event,m:Coords) {
 		if( notesController!=null && notesController.onCanvasDown(ev,m) ) return;
 
 		// On macOS a physical Control+left click may arrive as a secondary click.
@@ -1313,8 +1319,32 @@ class Editor extends Page {
 			N.error("Backup files should not be edited directly");
 	}
 
-	function onMouseUp() {
+	/** Replay a deferred secondary press without passing through the
+	    note menu decision again. */
+	function beginDeferredSecondaryDrag(start:Coords) {
+		var down = new hxd.Event(EPush);
+		down.button = 1;
+		startMouseDown(down,start);
+	}
+
+	function onMouseUp(allowNoteMenu=false) {
 		var m = getMouse();
+
+		if( notesController!=null && notesController.hasDeferredMapClick() ) {
+			if( !allowNoteMenu ) {
+				notesController.cancelDeferredMapClick();
+				return;
+			}
+			// A coalesced move may first become visible on mouse-up. Never
+			// mistake that for a click or erase only the final grid cell.
+			var start = notesController.takeDeferredDrag(m);
+			if( start!=null )
+				beginDeferredSecondaryDrag(start);
+			else {
+				notesController.finishDeferredMapClick();
+				return;
+			}
+		}
 
 		panTool.stopUsing(m);
 		if( notesController!=null && notesController.consumeRelease() ) return;
@@ -1346,6 +1376,12 @@ class Editor extends Page {
 			return;
 
 		var m = getMouse();
+
+		if( notesController!=null && notesController.hasDeferredMapClick() ) {
+			var start = notesController.takeDeferredDrag(m);
+			if( start==null ) return;
+			beginDeferredSecondaryDrag(start);
+		}
 
 		if( !isLocked() ) {
 			// Create a separate cancelable event for cursor update
@@ -1508,6 +1544,7 @@ class Editor extends Page {
 
 	public var lastMouseWheelDelta = 0.;
 	override function onAppMouseWheel(delta:Float) {
+		if( notesController!=null ) notesController.cancelDeferredMapClick();
 		super.onAppMouseWheel(delta);
 		lastMouseWheelDelta = delta;
 	}
@@ -2315,6 +2352,7 @@ class Editor extends Page {
 			switch e {
 				case ProjectSelected, WorldSelected(_): notesController.reset();
 				case WorldMode(_), LevelSelected(_): notesController.cancel();
+				case LayerInstanceSelected(_): notesController.cancelDeferredMapClick();
 				case WorldRemoved(w): notesController.worldRemoved(w.iid);
 				case _:
 			}
@@ -2943,7 +2981,7 @@ class Editor extends Page {
 
 	override function onAppMouseUp() {
 		super.onAppMouseUp();
-		onMouseUp();
+		onMouseUp(App.ME.lastMouseUpButton==2);
 		heldVisibilitySet = null;
 	}
 

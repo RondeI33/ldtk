@@ -6,6 +6,7 @@ class NotesController extends dn.Process {
 	var owner : page.Editor;
 	var bridge : Dynamic;
 	var controlsSignature = "";
+	var deferredMapClick:Null<Coords> = null;
 
 	public function new(editor:page.Editor) {
 		super(editor);
@@ -107,7 +108,10 @@ class NotesController extends dn.Process {
 	function setVisible(v:Bool) {
 		if( owner.project==null ) return;
 		App.ME.settings.setUiStateBool(Settings.UiState.HideEditorNotes,!v,owner.project);
-		if( !v && bridge!=null ) bridge.reset();
+		if( !v ) {
+			cancelDeferredMapClick();
+			if( bridge!=null ) bridge.reset();
+		}
 		refreshControls();
 		if( bridge!=null ) bridge.refresh();
 		App.ME.requestCpu();
@@ -116,7 +120,10 @@ class NotesController extends dn.Process {
 	function setWorldVisible(v:Bool) {
 		if( owner.project==null ) return;
 		App.ME.settings.setUiStateBool(Settings.UiState.ShowEditorNotesInWorld,v,owner.project);
-		if( !v && owner.worldMode && bridge!=null ) bridge.reset();
+		if( !v && owner.worldMode ) {
+			cancelDeferredMapClick();
+			if( bridge!=null ) bridge.reset();
+		}
 		refreshControls();
 		if( bridge!=null ) bridge.refresh();
 		App.ME.requestCpu();
@@ -172,20 +179,59 @@ class NotesController extends dn.Process {
 			.attr("aria-pressed",Std.string(showInWorld()));
 	}
 
+	/** An unmodified secondary press with a note clipboard is ambiguous:
+	    a click opens Paste, a drag belongs to the existing scene tool.
+	    Defer only that press, never the ordinary mouse input lifecycle. */
+	public function deferMapPasteClick(ev:hxd.Event,m:Coords):Bool {
+		deferredMapClick = null;
+		if( bridge==null || ev.button!=1 || App.ME.pointerHasModifiers
+			|| App.ME.isKeyDown(K.SPACE) || !bridge.canOpenMapPasteMenu() )
+			return false;
+		deferredMapClick = m.clone();
+		owner.camera.cancelAllAutoMovements();
+		App.ME.requestCpu();
+		ev.cancel = true;
+		return true;
+	}
+
+	public function hasDeferredMapClick():Bool return deferredMapClick!=null;
+
+	public function cancelDeferredMapClick() {
+		deferredMapClick = null;
+	}
+
+	/** Once motion crosses four CSS pixels, replay the original press through
+	    the normal scene path. The brush still starts at its original cell. */
+	public function takeDeferredDrag(m:Coords):Null<Coords> {
+		var start = deferredMapClick;
+		if( start==null ) return null;
+		var dx = m.pageX-start.pageX;
+		var dy = m.pageY-start.pageY;
+		if( dx*dx+dy*dy<16 ) return null;
+		deferredMapClick = null;
+		return canInteract() && isVisible() && !owner.project.isBackup() ? start : null;
+	}
+
+	public function finishDeferredMapClick() {
+		var start = deferredMapClick;
+		deferredMapClick = null;
+		if( start!=null && bridge!=null && pointerOnMap() )
+			bridge.openMapPasteMenu(start.pageX-js.Browser.window.pageXOffset,
+				start.pageY-js.Browser.window.pageYOffset,start.worldXf,start.worldYf);
+	}
+
 	public function onCanvasDown(ev:hxd.Event,m:Coords):Bool {
 		if( bridge==null ) return false;
 		var consumed:Bool = bridge.onCanvasDown(ev.button,m.worldXf,m.worldYf,
-			ev.button==2 || App.ME.isKeyDown(K.SPACE),
-			m.pageX-js.Browser.window.pageXOffset,m.pageY-js.Browser.window.pageYOffset,
-			!App.ME.pointerHasModifiers);
+			ev.button==2 || App.ME.isKeyDown(K.SPACE));
 		if( consumed ) ev.cancel=true;
 		return consumed;
 	}
 
 	public function consumeRelease():Bool return bridge!=null && bridge.consumeRelease();
 	public function isPlacing():Bool return bridge!=null && bridge.isPlacing();
-	public function cancel() { if( bridge!=null ) bridge.cancel(); }
-	public function reset() { if( bridge!=null ) bridge.reset(); }
+	public function cancel() { cancelDeferredMapClick(); if( bridge!=null ) bridge.cancel(); }
+	public function reset() { cancelDeferredMapClick(); if( bridge!=null ) bridge.reset(); }
 	public function worldRemoved(iid:String) { if( bridge!=null ) bridge.worldRemoved(iid); }
 
 	public function handleKeyPress(key:Int):Bool {
@@ -281,7 +327,13 @@ class NotesController extends dn.Process {
 			return false;
 		}
 		if( notesLocked() || !viewAllowsNotes() || !isVisible() || nativeTextFocus() || hasBlockingModal() ) return false;
-		if( cmd==C_Back ) return bridge.escape();
+		if( cmd==C_Back ) {
+			if( hasDeferredMapClick() ) {
+				cancelDeferredMapClick();
+				return true;
+			}
+			return bridge.escape();
+		}
 		if( bridge.isMenuOpen() ) return true;
 		if( !bridge.hasContext() && !bridge.isPlacing() && !bridge.isGesturing() ) return false;
 		switch cmd {
@@ -300,6 +352,8 @@ class NotesController extends dn.Process {
 	override function postUpdate() {
 		super.postUpdate();
 		if( bridge!=null ) {
+			if( hasDeferredMapClick() && (!canInteract() || !isVisible() || owner.project.isBackup()) )
+				cancelDeferredMapClick();
 			bridge.refresh();
 			refreshControls();
 		}

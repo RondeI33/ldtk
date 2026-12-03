@@ -6,7 +6,7 @@ class NotesController extends dn.Process {
 	var owner : page.Editor;
 	var bridge : Dynamic;
 	var controlsSignature = "";
-	var deferredMapClick:Null<Coords> = null;
+	var modeEnabled = false;
 
 	public function new(editor:page.Editor) {
 		super(editor);
@@ -68,14 +68,41 @@ class NotesController extends dn.Process {
 		return App.ME.settings.v.singleLayerMode;
 	}
 
-	function canInteract():Bool {
+	/** Notes Mode is transient editor UI state, never project data. */
+	public function isModeEnabled():Bool return modeEnabled;
+
+	function modeAvailable():Bool {
 		return owner.project!=null && owner.curWorld!=null && owner.curLevel!=null
-			&& viewAllowsNotes() && !notesLocked()
-			&& !owner.isLocked() && App.ME.focused && App.ME.hasGlContext
+			&& viewAllowsNotes() && !notesLocked() && !owner.gifMode
+			&& !owner.project.isBackup() && !owner.project.editorNotes.isBlocked()
+			&& !owner.isCameraPreviewPlacing() && !owner.isSpecialToolActive() && !ui.ValuePicker.exists();
+	}
+
+	function canEnableMode():Bool {
+		return modeAvailable() && !owner.isLocked() && App.ME.focused && App.ME.hasGlContext
 			&& !nativeTextFocus() && !hasBlockingModal()
 			&& !ui.ValuePicker.exists() && !ui.CommandPalette.exists()
-			&& !owner.isCameraPreviewPlacing() && !owner.isSpecialToolActive()
 			&& owner.canStartCameraPlacement();
+	}
+
+	function canInteract():Bool return modeEnabled && canEnableMode();
+
+	/** One existing +note button toggles an exclusive authoring tool. */
+	public function setModeEnabled(value:Bool):Bool {
+		if( value==modeEnabled ) return true;
+		if( value && !canEnableMode() ) return false;
+		modeEnabled=value;
+		if( bridge!=null ) bridge.reset();
+		if( value ) {
+			owner.selectionTool.clear();
+			owner.camera.cancelAllAutoMovements();
+			if( !isVisible() ) setVisible(true);
+		}
+		controlsSignature="";
+		refreshControls();
+		if( bridge!=null ) bridge.refresh();
+		App.ME.requestCpu();
+		return true;
 	}
 
 	function getContext():Dynamic {
@@ -86,12 +113,13 @@ class NotesController extends dn.Process {
 		var r = canvas.getBoundingClientRect();
 		var cam = owner.camera;
 		var interactive = canInteract();
-		var readOnly = owner.project.isBackup() || notesLocked();
+		var readOnly = !modeEnabled || owner.project.isBackup() || notesLocked();
 		return {
 			store:owner.project.editorNotes,
 			world:owner.curWorldIid,
 			visible:isVisible() && viewAllowsNotes() && !owner.gifMode,
 			notesLocked:notesLocked(),
+			modeEnabled:modeEnabled,
 			readOnly:readOnly,
 			interactive:interactive,
 			editable:interactive && !readOnly,
@@ -108,10 +136,7 @@ class NotesController extends dn.Process {
 	function setVisible(v:Bool) {
 		if( owner.project==null ) return;
 		App.ME.settings.setUiStateBool(Settings.UiState.HideEditorNotes,!v,owner.project);
-		if( !v ) {
-			cancelDeferredMapClick();
-			if( bridge!=null ) bridge.reset();
-		}
+		if( !v ) setModeEnabled(false);
 		refreshControls();
 		if( bridge!=null ) bridge.refresh();
 		App.ME.requestCpu();
@@ -120,10 +145,7 @@ class NotesController extends dn.Process {
 	function setWorldVisible(v:Bool) {
 		if( owner.project==null ) return;
 		App.ME.settings.setUiStateBool(Settings.UiState.ShowEditorNotesInWorld,v,owner.project);
-		if( !v && owner.worldMode ) {
-			cancelDeferredMapClick();
-			if( bridge!=null ) bridge.reset();
-		}
+		if( !v && owner.worldMode ) setModeEnabled(false);
 		refreshControls();
 		if( bridge!=null ) bridge.refresh();
 		App.ME.requestCpu();
@@ -155,7 +177,10 @@ class NotesController extends dn.Process {
 				N.quick("Enable Visible in World View to add notes here.");
 				return;
 			}
-			if( bridge.arm() ) N.quick("Click anywhere on the map to add a note. Escape cancels.");
+			if( setModeEnabled(!modeEnabled) )
+				N.quick(modeEnabled ? "Notes Mode: ON - left click to add, right click for note actions." : "Notes Mode: OFF - normal map editing.");
+			else
+				N.quick("Finish the current editor operation before enabling Notes Mode.");
 		});
 		bind(show,()->setVisible(!isVisible()));
 		bind(showWorld,()->setWorldVisible(!showInWorld()));
@@ -165,80 +190,47 @@ class NotesController extends dn.Process {
 
 	function refreshControls() {
 		if( bridge==null || owner.project==null ) return;
-		var placing:Bool = bridge.isPlacing();
-		var allowed = canInteract() && !owner.project.isBackup() && !owner.project.editorNotes.isBlocked();
-		var signature = Std.string(placing)+":"+Std.string(allowed)+":"+Std.string(isVisible())+":"+Std.string(showInWorld());
+		var allowed = canEnableMode();
+		var signature = Std.string(modeEnabled)+":"+Std.string(allowed)+":"+Std.string(isVisible())+":"+Std.string(showInWorld());
 		if( signature==controlsSignature ) return;
 		controlsSignature=signature;
-		owner.jEditOptions.find("li.addEditorNote").toggleClass("active",placing)
-			.toggleClass("unsupported",!allowed && !placing)
-			.attr("aria-pressed",Std.string(placing)).attr("aria-disabled",Std.string(!allowed && !placing));
+		owner.jEditOptions.find("li.addEditorNote").toggleClass("active",modeEnabled)
+			.toggleClass("unsupported",!allowed && !modeEnabled)
+			.attr("aria-pressed",Std.string(modeEnabled)).attr("aria-disabled",Std.string(!allowed && !modeEnabled));
 		owner.jEditOptions.find("li.showEditorNotes").toggleClass("active",isVisible())
 			.attr("aria-pressed",Std.string(isVisible()));
 		owner.jEditOptions.find("li.showEditorNotesInWorld").toggleClass("active",showInWorld())
 			.attr("aria-pressed",Std.string(showInWorld()));
-	}
-
-	/** An unmodified secondary press with a note clipboard is ambiguous:
-	    a click opens Paste, a drag belongs to the existing scene tool.
-	    Defer only that press, never the ordinary mouse input lifecycle. */
-	public function deferMapPasteClick(ev:hxd.Event,m:Coords):Bool {
-		deferredMapClick = null;
-		if( bridge==null || ev.button!=1 || App.ME.pointerHasModifiers
-			|| App.ME.isKeyDown(K.SPACE) || !bridge.canOpenMapPasteMenu() )
-			return false;
-		deferredMapClick = m.clone();
-		owner.camera.cancelAllAutoMovements();
-		App.ME.requestCpu();
-		ev.cancel = true;
-		return true;
-	}
-
-	public function hasDeferredMapClick():Bool return deferredMapClick!=null;
-
-	public function cancelDeferredMapClick() {
-		deferredMapClick = null;
-	}
-
-	/** Once motion crosses four CSS pixels, replay the original press through
-	    the normal scene path. The brush still starts at its original cell. */
-	public function takeDeferredDrag(m:Coords):Null<Coords> {
-		var start = deferredMapClick;
-		if( start==null ) return null;
-		var dx = m.pageX-start.pageX;
-		var dy = m.pageY-start.pageY;
-		if( dx*dx+dy*dy<16 ) return null;
-		deferredMapClick = null;
-		return canInteract() && isVisible() && !owner.project.isBackup() ? start : null;
-	}
-
-	public function finishDeferredMapClick() {
-		var start = deferredMapClick;
-		deferredMapClick = null;
-		if( start!=null && bridge!=null && pointerOnMap() )
-			bridge.openMapPasteMenu(start.pageX-js.Browser.window.pageXOffset,
-				start.pageY-js.Browser.window.pageYOffset,start.worldXf,start.worldYf);
+		App.ME.jPage.toggleClass("notesMode",modeEnabled);
 	}
 
 	public function onCanvasDown(ev:hxd.Event,m:Coords):Bool {
-		if( bridge==null ) return false;
+		// In normal editing, never inspect the clipboard or consume a mouse
+		// press. In Notes Mode every non-pan primary/secondary press is owned
+		// by notes, so the underlying tile/entity tool cannot edit the map.
+		if( !modeEnabled || bridge==null ) return false;
 		var consumed:Bool = bridge.onCanvasDown(ev.button,m.worldXf,m.worldYf,
-			ev.button==2 || App.ME.isKeyDown(K.SPACE));
+			ev.button==2 || App.ME.isKeyDown(K.SPACE),
+			m.pageX-js.Browser.window.pageXOffset,m.pageY-js.Browser.window.pageYOffset);
 		if( consumed ) ev.cancel=true;
 		return consumed;
 	}
 
 	public function consumeRelease():Bool return bridge!=null && bridge.consumeRelease();
-	public function isPlacing():Bool return bridge!=null && bridge.isPlacing();
-	public function cancel() { cancelDeferredMapClick(); if( bridge!=null ) bridge.cancel(); }
-	public function reset() { cancelDeferredMapClick(); if( bridge!=null ) bridge.reset(); }
+	public function cancel() { if( bridge!=null ) bridge.cancel(); }
+	public function reset() {
+		modeEnabled=false;
+		if( bridge!=null ) bridge.reset();
+		controlsSignature="";
+		refreshControls();
+	}
 	public function worldRemoved(iid:String) { if( bridge!=null ) bridge.worldRemoved(iid); }
 
 	public function handleKeyPress(key:Int):Bool {
-		if( bridge==null || notesLocked() || !viewAllowsNotes() || !isVisible() || nativeTextFocus() || hasBlockingModal() ) return false;
+		if( !clipboardContext() ) return false;
 		if( bridge.isMenuOpen() ) return true;
-		if( key==K.DELETE && bridge.hasContext() ) return bridge.deleteSelected();
-		return bridge.hasContext() || bridge.isPlacing() || bridge.isGesturing();
+		if( key==K.DELETE && bridge.hasContext() ) bridge.deleteSelected();
+		return true;
 	}
 
 	/** Notes are DOM overlays, so App.overCanvas is false over a note card. */
@@ -258,7 +250,7 @@ class NotesController extends dn.Process {
 	}
 
 	function clipboardContext():Bool {
-		return bridge!=null && owner.project!=null && !nativeTextFocus()
+		return modeEnabled && bridge!=null && owner.project!=null && !nativeTextFocus()
 			&& !hasBlockingModal() && !ui.ValuePicker.exists() && !ui.CommandPalette.exists();
 	}
 
@@ -266,35 +258,16 @@ class NotesController extends dn.Process {
 	    auto-repeat, even when the note action is rejected. */
 	public function ownsClipboardCommand(cmd:AppCommand):Bool {
 		if( !clipboardContext() ) return false;
-		switch cmd {
-			case C_CopySelection, C_CutSelection:
-				return bridge.hasContext() || bridge.isPlacing() || bridge.isGesturing() || bridge.isMenuOpen();
-			case C_PasteSelection:
-				if( bridge.isPlacing() || bridge.isGesturing() || bridge.isMenuOpen() ) return true;
-				if( App.ME.clipboard.is(CEditorNote) )
-					return pointerOnMap() || bridge.hasContext();
-				if( App.ME.clipboard.is(CSelection) && owner.canUseSelectionClipboard() )
-					return false;
-				return bridge.hasContext() || bridge.isPlacing() || bridge.isGesturing();
-			case _:
-				return false;
-		}
+		return cmd==C_CopySelection || cmd==C_CutSelection || cmd==C_PasteSelection;
 	}
 
 	public function ownsHistoryCommand(cmd:AppCommand):Bool {
-		return (cmd==C_Undo || cmd==C_Redo) && clipboardContext() && bridge.hasContext();
+		return (cmd==C_Undo || cmd==C_Redo) && clipboardContext();
 	}
 
 	function handleClipboardCommand(cmd:AppCommand):Bool {
-		if( !clipboardContext() ) return false;
-		if( cmd==C_PasteSelection && App.ME.clipboard.is(CSelection) && owner.canUseSelectionClipboard()
-			&& !bridge.isPlacing() && !bridge.isGesturing() && !bridge.isMenuOpen() ) {
-			bridge.clearSelection();
-			return false; // Existing scene/template paste.
-		}
 		if( !ownsClipboardCommand(cmd) ) return false;
-		if( !canInteract() || !isVisible() || owner.project.isBackup() || owner.project.editorNotes.isBlocked()
-			|| bridge.isPlacing() || bridge.isGesturing() || bridge.isEditing() )
+		if( !canInteract() || !isVisible() || bridge.isGesturing() || bridge.isEditing() )
 			return true;
 		switch cmd {
 			case C_CopySelection:
@@ -311,11 +284,13 @@ class NotesController extends dn.Process {
 				}
 			case _:
 		}
+		// A scene/template payload is not allowed to mutate the map while
+		// the explicit notes tool owns the input.
 		return true;
 	}
 
 	public function handleCommand(cmd:AppCommand):Bool {
-		if( bridge==null ) return false;
+		if( !modeEnabled || bridge==null ) return false;
 		if( cmd==C_CopySelection || cmd==C_CutSelection || cmd==C_PasteSelection )
 			return handleClipboardCommand(cmd);
 		if( cmd==C_SaveProject || cmd==C_SaveProjectAs ) {
@@ -326,23 +301,20 @@ class NotesController extends dn.Process {
 			cancel();
 			return false;
 		}
-		if( notesLocked() || !viewAllowsNotes() || !isVisible() || nativeTextFocus() || hasBlockingModal() ) return false;
+		if( !clipboardContext() ) return false;
 		if( cmd==C_Back ) {
-			if( hasDeferredMapClick() ) {
-				cancelDeferredMapClick();
-				return true;
-			}
-			return bridge.escape();
+			if( !bridge.escape() ) setModeEnabled(false);
+			return true;
 		}
 		if( bridge.isMenuOpen() ) return true;
-		if( !bridge.hasContext() && !bridge.isPlacing() && !bridge.isGesturing() ) return false;
 		switch cmd {
-			case C_Undo: if( !bridge.isPlacing() ) bridge.undo(); return true;
-			case C_Redo: if( !bridge.isPlacing() ) bridge.redo(); return true;
+			case C_Undo: bridge.undo(); return true;
+			case C_Redo: bridge.redo(); return true;
 			case C_SelectAll, C_FlipX, C_FlipY,
 				C_RotateSelectionClockwise, C_RotateSelectionCounterClockwise,
 				C_MoveLevelToPreviousWorldLayer, C_MoveLevelToNextWorldLayer,
-				C_SaveTileSelection, C_LoadTileSelection, C_NavUp, C_NavDown, C_NavLeft, C_NavRight:
+				C_SaveTileSelection, C_LoadTileSelection, C_NavUp, C_NavDown, C_NavLeft, C_NavRight,
+				C_ToggleTileRandomMode, C_RunCommand:
 				return true;
 			case _:
 				return false;
@@ -352,8 +324,8 @@ class NotesController extends dn.Process {
 	override function postUpdate() {
 		super.postUpdate();
 		if( bridge!=null ) {
-			if( hasDeferredMapClick() && (!canInteract() || !isVisible() || owner.project.isBackup()) )
-				cancelDeferredMapClick();
+			if( modeEnabled && (!modeAvailable() || !isVisible()) )
+				setModeEnabled(false);
 			bridge.refresh();
 			refreshControls();
 		}

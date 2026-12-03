@@ -341,27 +341,49 @@ async function run(win) {
   assert.equal((await call('serial')).json,painted.json,'Redo did not restore the tile stroke');
   await pass('Native undo and redo remain functional while Joshua is locked');
 
-  // macOS keeps the OS clipboard between Electron processes. Deliberately
-  // install a valid note payload on both OSes: this is a real workflow, not
-  // a fixture that should be made to pass by clearing the clipboard.
+  // A note on the OS clipboard must never override a scene click or
+  // drag unless the user explicitly enables the existing Notes Mode button.
   const beforeNoteClipboard=clipboard.readText();
   try {
     assert.equal(await ev('__ldtk.App.ME.clipboard.copyEditorNote({format:1,note:{title:"Eraser regression",text:"Keep on clipboard",width:200,height:112,collapsed:false,backgroundEnabled:true,backgroundColor:"#FFE08A",backgroundAlpha:1}})'),true);
     assert(clipboard.readText().includes('CEditorNote'));
     const eraseStart=await call('screen',320,160),eraseEnd=await call('screen',448,160);
+    assert.equal(await ev('document.querySelector("li.addEditorNote").getAttribute("aria-pressed")'),'false');
     await click(eraseStart,'right');
-    assert.equal(await ev('!!document.querySelector(".editor-note-context-menu [data-note-action=paste]")'),true,'Right-click did not open note paste on painted cells');
-    assert.deepEqual(await call('serial'),painted,'A paste-menu click edited the scene or its history');
-    await key('Escape');
-    assert.equal(await ev('!!document.querySelector(".editor-note-context-menu")'),false,'Escape did not dismiss note paste menu');
+    assert.equal(await ev('!!document.querySelector(".editor-note-context-menu")'),false,'Normal right-click opened note menu');
+    assert.equal(await ev('cameraPreviewFixture.editor().get_curLayerInstance().getIntGrid(20,10)'),0,'Single right-click did not erase the painted cell');
+    await key('z',[primaryModifier]);
+    assert.equal((await call('serial')).json,painted.json,'Undo did not restore the single erased cell');
     await drag(eraseStart,eraseEnd,'right');
-    assert.equal(await ev('!!document.querySelector(".editor-note-context-menu")'),false,'Right-drag incorrectly opened note paste menu');
+    assert.equal(await ev('!!document.querySelector(".editor-note-context-menu")'),false,'Normal right-drag opened note menu');
     assert.notEqual((await call('serial')).json,painted.json,'Eraser did not change the painted tiles');
-    assert.deepEqual(await ev('Array.from({length:9},(_,i)=>cameraPreviewFixture.editor().get_curLayerInstance().getIntGrid(20+i,10))'),Array(9).fill(0),'Deferred eraser missed the origin or left gaps');
+    assert.deepEqual(await ev('Array.from({length:9},(_,i)=>cameraPreviewFixture.editor().get_curLayerInstance().getIntGrid(20+i,10))'),Array(9).fill(0),'Eraser missed the origin or left gaps');
     await key('z',[primaryModifier]);
     assert.equal((await call('serial')).json,painted.json,'Undo did not restore erased tiles');
     assert(clipboard.readText().includes('CEditorNote'),'Eraser altered note clipboard');
-    await pass('Right-click opens note paste without editing; right-drag erases the entire stroke and Undo restores it even with a note in clipboard');
+    // The identical click in Notes Mode instead opens Paste, with no
+    // scene mutation. Left-click opens the note editor, not the brush.
+    await clickSelector('li.addEditorNote');
+    assert.equal(await ev('document.querySelector("li.addEditorNote").getAttribute("aria-pressed")'),'true');
+    const beforeNoteGestures=await call('serial');
+    await click(eraseStart,'right');
+    assert.equal(await ev('!!document.querySelector(".editor-note-context-menu [data-note-action=paste]")'),true,'Notes Mode right-click did not open note paste');
+    assert.deepEqual(await call('serial'),beforeNoteGestures,'A paste-menu click edited the scene or its history');
+    await key('Escape');
+    assert.equal(await ev('!!document.querySelector(".editor-note-context-menu")'),false,'Escape did not dismiss note paste menu');
+    await click(eraseStart);
+    await until('!!document.querySelector(".noteEditor .noteTitle")','Notes Mode left-click did not open note editor');
+    await clickSelector('.noteEditor button.cancel');
+    await until('!document.querySelector(".noteEditor")','Note editor did not close');
+    assert.deepEqual(await call('serial'),beforeNoteGestures,'Notes Mode left-click painted the scene');
+    await clickSelector('li.addEditorNote');
+    assert.equal(await ev('document.querySelector("li.addEditorNote").getAttribute("aria-pressed")'),'false');
+    await click(eraseStart,'right');
+    assert.equal(await ev('cameraPreviewFixture.editor().get_curLayerInstance().getIntGrid(20,10)'),0,'Leaving Notes Mode did not restore single-click eraser');
+    await click(eraseStart);
+    assert.equal((await call('serial')).json,painted.json,'Leaving Notes Mode did not restore painting');
+    assert(clipboard.readText().includes('CEditorNote'));
+    await pass('Notes Mode toggle isolates right-click, right-drag, left-click and note clipboard from ordinary scene editing');
   } finally { clipboard.writeText(beforeNoteClipboard); }
 
   // Include the freshly painted cells. An empty-area Alt drag has no selection when empty-space selection is off.

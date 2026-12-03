@@ -22,6 +22,7 @@ class Home extends Page {
 			latestVer: changeLog.latest.version,
 			latestDesc: changeLog.latest.title==null ? L.t._("Release notes") : '"'+changeLog.latest.title+'"',
 			deepnightUrl: Const.DEEPNIGHT_DOMAIN,
+			smartiveGamesUrl: Const.SMARTIVE_GAMES_DOMAIN,
 			discordUrl: Const.DISCORD_URL,
 			docUrl: Const.DOCUMENTATION_URL,
 			websiteUrl : Const.HOME_URL,

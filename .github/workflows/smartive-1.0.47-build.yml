@@ -1,0 +1,25 @@
+name: Build LDTK-Smartive 1.0.47 from master
+
+# Notes Mode and welcome-screen branding; retain all release gates.
+on:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/smartive-1.0.47-build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: smartive-1.0.47-master-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/master'
+    name: Notes Mode regressions and v1.0.47 installers
+    uses: ./.github/workflows/ldtk-smartive-1.0.0-release.yml
+    with:
+      force_rebuild: false
+      notify_slack: true
+    secrets: inherit

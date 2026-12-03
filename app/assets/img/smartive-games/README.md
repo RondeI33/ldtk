@@ -1,0 +1,1 @@
+Original studio mark and wordmark assets from https://smartive.games/logo/ (as used in the official website header). Bundled locally to render without a network connection. Smartive Games branding; upstream Deepnight Games logo remains unchanged.

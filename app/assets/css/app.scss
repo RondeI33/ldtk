@@ -6005,17 +6005,51 @@ canvas#webgl {
 
 		.footer {
 			display: grid;
-			grid-template-columns: min-content auto;
+			grid-template-columns: max-content minmax(0,1fr);
+			gap: 16px;
 			box-sizing: border-box;
 			padding-top: 16px;
 			padding-bottom: 16px;
 			align-self: center;
+			align-items: center;
+
+			.studioLinks {
+				display: flex;
+				align-items: center;
+				gap: 16px;
+
+				a {
+					display: inline-flex;
+					align-items: center;
+					text-decoration: none;
+				}
+
+				a:focus-visible {
+					outline: 2px solid #80caff;
+					outline-offset: 4px;
+				}
+			}
 
 			a img {
 				height: 2.5em;
+				width: auto;
 			}
 
-			span {
+			.smartiveGames {
+				gap: 6px;
+			}
+
+			.smartiveWordmark {
+				display: flex;
+				flex-direction: column;
+				align-items: flex-start;
+				gap: 0.25em;
+
+				img:first-child { height: 1.07em; }
+				img:last-child { height: 0.95em; }
+			}
+
+			>span {
 				color: $bgLight;
 				text-align: right;
 				margin-top: 20px;

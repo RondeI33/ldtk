@@ -1,3 +1,11 @@
+# 1.0.46
+
+## Editor note clipboard reliability and context menus
+
+- Fix repeated note Copy/Cut/Paste shortcuts becoming unresponsive until the window regains focus: use one DOM keyboard event source, current modifier flags and native auto-repeat detection rather than a persistent key-up latch. Refresh note payloads directly from the system clipboard.
+- Right-click expanded or collapsed notes for Copy note, Cut note and Paste note here. With a valid copied note, right-click a map position and paste at that position, not at the menu button.
+- Preserve existing text/scene clipboard handling, Single Layer Mode, hidden views and Undo/Redo; add native repeated-shortcut and right-click regressions.
+
 # 1.0.45
 
 ## Editor note clipboard

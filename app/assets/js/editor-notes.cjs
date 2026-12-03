@@ -156,7 +156,7 @@ module.exports = (function notesModule(){
     document.querySelector('#page').prepend(layer);
     const cards=new Map();
     let store=null,world=null,selected=null,active=false,placing=false,editing=null,gesture=null,releasePlacement=false;
-    let lastRevision=-1,lastView='',lastContext='',lastBounds='',disposed=false;
+    let lastRevision=-1,lastView='',lastContext='',lastBounds='',disposed=false,menu=null;
     const canvas=()=>document.getElementById('webgl');
     const context=()=>host.context();
     const current=()=>{const c=context();return c&&c.store===store&&c.world===world?c:null;};
@@ -177,7 +177,14 @@ module.exports = (function notesModule(){
       return changed;
     }
     function commit(id,n){return store&&world&&finishChange(store.commit(world,id,n));}
-    function select(id){selected=id;active=true;host.clearSceneSelection();for(const [k,c] of cards)c.el.classList.toggle('selected',k===id);}
+    function select(id){
+      selected=id;active=true;host.clearSceneSelection();
+      // A focused collapse/edit button can survive a mouse gesture. Return
+      // keyboard ownership to the map, never steal focus from a text dialog.
+      const focused=document.activeElement;
+      if(focused?.closest('#editorNotesOverlay'))focused.blur();
+      for(const [k,c] of cards)c.el.classList.toggle('selected',k===id);
+    }
     function clearSelection(){selected=null;active=false;for(const c of cards.values())c.el.classList.remove('selected');}
     function edit(note,isNew=false){
       if(!canEdit()||editing)return;
@@ -231,7 +238,13 @@ module.exports = (function notesModule(){
         if(e.button===0&&canEdit()){select(id);e.stopPropagation();}
       });
       head.addEventListener('dblclick',e=>{if(!cardIsCollapsed(id)&&!e.target.closest('button')&&canEdit()){const n=store.get(world,id);if(n)edit(n);}});
-      el.addEventListener('contextmenu',e=>e.preventDefault());
+      el.addEventListener('contextmenu',e=>{
+        e.preventDefault();e.stopPropagation();
+        const c=syncContext();
+        if(!clipboardReady()||!c?.view||!store.get(world,id))return;
+        const p=worldPoint(c.view,e.clientX-c.view.left,e.clientY-c.view.top);
+        openClipboardMenu(id,e.clientX,e.clientY,p.x,p.y);
+      });
       el.addEventListener('wheel',e=>{
         if(e.target.closest('.editor-note-text')&&body.scrollHeight>body.clientHeight&&!e.ctrlKey)return;
         const c=current();if(!c||!c.view||gesture||editing||!c.interactive)return;
@@ -272,11 +285,69 @@ module.exports = (function notesModule(){
       card.el.style.display=p.x+w<0||p.y+h<0||p.x>c.view.width||p.y>c.view.height?'none':'';
       card.el.style.transform='translate('+p.x+'px,'+p.y+'px) scale('+s+')';
     }
+    function closeMenu(){
+      if(!menu)return false;
+      const previous=menu;menu=null;
+      document.removeEventListener('pointerdown',previous.outside,true);
+      previous.root.remove();
+      host.wake();return true;
+    }
+    function openClipboardMenu(id,clientX,clientY,x,y,payload){
+      if(!clipboardReady()||![clientX,clientY,x,y].every(Number.isFinite))return false;
+      const note=id==null?null:store.get(world,id);
+      if(id!=null&&!note)return false;
+      const canPaste=!!validateClipboardNote(payload===undefined?host.readClipboard():payload);
+      if(!note&&!canPaste)return false;
+      closeMenu();
+      if(note)select(id);
+      host.cancelCamera();
+      const root=document.createElement('div');root.className='editor-note-context-root';
+      const backdrop=document.createElement('div');backdrop.className='editor-note-context-backdrop';
+      const panel=document.createElement('div');panel.className='editor-note-context-menu';panel.setAttribute('role','menu');panel.setAttribute('aria-label','Editor note actions');
+      panel.tabIndex=-1;
+      const token={root,panel,store,world,id,x,y,outside:null};
+      token.outside=e=>{if(menu===token&&!root.contains(e.target))closeMenu();};
+      const allowed=()=>menu===token&&store===token.store&&world===token.world&&clipboardReady();
+      function item(action,label,shortcut,enabled,cb){
+        const b=document.createElement('button');b.type='button';b.dataset.noteAction=action;b.setAttribute('role','menuitem');b.disabled=!enabled;
+        const text=document.createElement('span');text.textContent=label;b.append(text);
+        const key=document.createElement('span');key.className='note-context-shortcut';key.textContent=host.shortcutPrefix+shortcut;b.append(key);
+        b.addEventListener('pointerdown',e=>e.stopPropagation());
+        b.addEventListener('click',e=>{
+          e.preventDefault();e.stopPropagation();
+          if(!allowed()){closeMenu();return;}
+          closeMenu();cb();
+        });
+        panel.append(b);
+      }
+      if(note){
+        item('copy','Copy note','C',true,()=>{select(id);api.copySelected(false);});
+        item('cut','Cut note','X',true,()=>{select(id);api.copySelected(true);});
+      }
+      item('paste','Paste note here','V',canPaste,()=>api.pasteNote(host.readClipboard(),token.x,token.y));
+      backdrop.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();closeMenu();});
+      root.addEventListener('contextmenu',e=>{e.preventDefault();e.stopPropagation();});
+      panel.addEventListener('keydown',e=>{
+        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeMenu();}
+        else if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+          e.preventDefault();e.stopPropagation();
+          const enabled=[...panel.querySelectorAll('button:not(:disabled)')],idx=enabled.indexOf(document.activeElement);
+          if(enabled.length)enabled[(idx+(e.key==='ArrowDown'?1:idx<0?0:-1)+enabled.length)%enabled.length].focus();
+        }
+      });
+      root.append(backdrop,panel);document.querySelector('#page').append(root);menu=token;
+      const rect=panel.getBoundingClientRect();
+      panel.style.left=clamp(clientX,4,Math.max(4,window.innerWidth-rect.width-4))+'px';
+      panel.style.top=clamp(clientY,4,Math.max(4,window.innerHeight-rect.height-4))+'px';
+      document.addEventListener('pointerdown',token.outside,true);
+      panel.focus({preventScroll:true});host.wake();return true;
+    }
     function refresh(){
       if(disposed)return;
       const c=syncContext(),v=c?.view;
       const visible=!!(c&&store&&world&&v&&c.visible&&v.zoom>0&&v.width>0&&v.height>0);
       const display=visible?'':'none';if(layer.style.display!==display)layer.style.display=display;
+      if(menu&&(!visible||!c.editable||c.space||store!==menu.store||world!==menu.world))closeMenu();
       if(!visible||c.notesLocked){
         if(gesture||placing)cancel();
         if(active)clearSelection();
@@ -350,7 +421,7 @@ module.exports = (function notesModule(){
     function cancel(){
       const g=gesture;gesture=null;
       if(g){release(g);lastRevision=-1;}
-      placing=false;host.refreshControls();
+      closeMenu();placing=false;host.refreshControls();
     }
     function clipboardReady(){return canEdit()&&!placing&&!editing&&!gesture;}
     function getSelectedNote(){return api.hasContext()&&selected&&store?store.get(world,selected):null;}
@@ -358,8 +429,16 @@ module.exports = (function notesModule(){
       refresh,
       getSelectedNote,
       hasSelectedNote(){return getSelectedNote()!==null;},
+      isMenuOpen(){return menu!==null;},
+      closeMenu,
+      pasteFromMenu(){
+        if(!menu)return false;
+        const token=menu;closeMenu();
+        return store===token.store&&world===token.world&&api.pasteNote(host.readClipboard(),token.x,token.y);
+      },
       clearSelection,
       copySelected(cut=false){
+        closeMenu();
         if(!clipboardReady())return false;
         const note=getSelectedNote();
         if(!note)return false;
@@ -373,7 +452,7 @@ module.exports = (function notesModule(){
         return true;
       },
       pasteNote(payload,x,y){
-        syncContext();
+        closeMenu();syncContext();
         if(!clipboardReady()||!validateClipboardNote(payload)||!Number.isFinite(x)||!Number.isFinite(y))return false;
         const id=host.newId();
         if(store.hasIid(id))return false;
@@ -391,20 +470,31 @@ module.exports = (function notesModule(){
       isPlacing(){return placing;},
       isGesturing(){return !!gesture;},
       hasContext(){const c=current();return !!(active&&c&&c.visible&&!c.notesLocked);},
-      onCanvasDown(button,x,y,panning){
+      onCanvasDown(button,x,y,panning,clientX,clientY,menuAllowed=true){
         syncContext();
+        if(menu)closeMenu();
         if(panning)return false;
         if(placing&&button===0&&canEdit()){
           placing=false;releasePlacement=true;
           const n=newNote(host.newId(),x,y);host.refreshControls();refresh();edit(n,true);return true;
         }
         if(placing){if(button===0||button===1){releasePlacement=true;cancel();refresh();return true;}return false;}
+        // Unmodified right-click on the map is a note action only when
+        // a usable note is in the clipboard. Otherwise existing tools
+        // (including erase and modified gestures) keep their normal input.
+        if(button===1&&menuAllowed&&clipboardReady()){
+          const payload=host.readClipboard();
+          if(validateClipboardNote(payload)&&openClipboardMenu(null,clientX,clientY,x,y,payload)){
+            releasePlacement=true;return true;
+          }
+        }
         clearSelection();return false;
       },
       consumeRelease(){const r=releasePlacement;releasePlacement=false;return r;},
       cancel(){cancel();refresh();},
       reset(){cancel();editing=null;releasePlacement=false;clearSelection();lastRevision=-1;refresh();},
       escape(){
+        if(closeMenu())return true;
         if(placing||gesture){cancel();refresh();return true;}
         if(active&&!editing){clearSelection();return true;}
         return false;
@@ -414,7 +504,7 @@ module.exports = (function notesModule(){
       redo(){if(!api.hasContext())return false;if(canEdit()&&!gesture&&!editing)finishChange(store.redo(world));return true;},
       worldRemoved(wid){if(store&&store.removeWorld(wid)){lastRevision=-1;refresh();}},
       isEditing(){return !!editing;},
-      dispose(){disposed=true;const g=gesture;gesture=null;if(g)release(g);clearCards();layer.remove();editing=null;}
+      dispose(){disposed=true;closeMenu();const g=gesture;gesture=null;if(g)release(g);clearCards();layer.remove();editing=null;}
     };
     return api;
   }

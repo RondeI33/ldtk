@@ -1,0 +1,26 @@
+name: Build LDTK-Smartive 1.0.46 from master
+
+# Native notes, clipboard, and existing editor regressions gate publication.
+# Notify Slack only after the stable release has all platform installers.
+on:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/smartive-1.0.46-build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: smartive-1.0.46-master-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/master'
+    name: Note clipboard reliability regressions and v1.0.46 installers
+    uses: ./.github/workflows/ldtk-smartive-1.0.0-release.yml
+    with:
+      force_rebuild: false
+      notify_slack: true
+    secrets: inherit

@@ -46,13 +46,13 @@ class Clipboard {
 		Read system clipboard and check if it contains any compatible data
 	**/
 	var _lastKnownSys : Null<String>;
-	public function readSystemClipboard() : Bool {
+	public function readSystemClipboard(force=false) : Bool {
 		if( !linkToSystem )
 			return false;
 
 		// Read system clipboard
 		var raw = try electron.Clipboard.readText() catch(_) null;
-		if( _lastKnownSys==raw )
+		if( !force && _lastKnownSys==raw )
 			return false;
 		_lastKnownSys = raw;
 
@@ -63,7 +63,7 @@ class Clipboard {
 		}
 		raw = StringTools.replace(raw, "\r", ""); // Windows CRLF
 		var parts = raw.split(SYS_SEP);
-		if( parts.length!=3 ) {
+		if( parts.length!=3 || parts[0]!=SIGNATURE ) {
 			clearInternal();
 			return false;
 		}
@@ -118,6 +118,7 @@ class Clipboard {
 			];
 			var str = parts.join(SYS_SEP);
 			electron.Clipboard.writeText(str);
+			_lastKnownSys = str;
 		}
 
 		N.copied(name);
@@ -126,6 +127,7 @@ class Clipboard {
 	public function copyStr(v:String) {
 		if( linkToSystem ) {
 			electron.Clipboard.writeText(v);
+			_lastKnownSys = v;
 			clearInternal();
 		}
 
@@ -170,7 +172,10 @@ class Clipboard {
 	}
 
 	public function getEditorNotePayload():Dynamic {
-		return is(CEditorNote) ? getParsedJson() : null;
+		// Always sample the actual clipboard at paste/menu invocation; no
+		// focus change or cached type is required to notice a new payload.
+		readSystemClipboard(true);
+		return type==CEditorNote && !isEmpty() ? haxe.Json.parse(jsonStr) : null;
 	}
 
 	/** Other clipboard kinds remain available to native definition and text editors. */

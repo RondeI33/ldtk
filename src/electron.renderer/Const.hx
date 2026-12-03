@@ -64,6 +64,7 @@ class Const {
 
 	// URLs: Deepnight games
 	public static var DEEPNIGHT_DOMAIN = "https://deepnight.net";
+	public static final SMARTIVE_GAMES_DOMAIN = "https://smartive.games/";
 
 	// URLs: LDtk documentation and format references
 	public static var LDTK_DOMAIN = "https://ldtk.io";

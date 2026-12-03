@@ -1268,6 +1268,13 @@ class Editor extends Page {
 
 		var m = getMouse();
 		if( notesController!=null && notesController.onCanvasDown(ev,m) ) return;
+		// The only remaining canvas gestures in Notes Mode are camera pan
+		// and Space+secondary zoom. Do not start a scene tool even if a
+		// modified secondary click would normally select the entity eraser.
+		if( notesController!=null && notesController.isModeEnabled() ) {
+			panTool.startUsing(ev,m);
+			return;
+		}
 
 		// On macOS a physical Control+left click may arrive as a secondary click.
 		// Do not let viewport panning consume Ctrl+Shift entity erase.

@@ -75,7 +75,7 @@ class NotesController extends dn.Process {
 		return owner.project!=null && owner.curWorld!=null && owner.curLevel!=null
 			&& viewAllowsNotes() && !notesLocked() && !owner.gifMode
 			&& !owner.project.isBackup() && !owner.project.editorNotes.isBlocked()
-			&& !owner.isCameraPreviewPlacing() && !owner.isSpecialToolActive();
+			&& !owner.isCameraPreviewPlacing() && !owner.isSpecialToolActive() && !ui.ValuePicker.exists();
 	}
 
 	function canEnableMode():Bool {

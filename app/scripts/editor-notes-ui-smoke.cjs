@@ -25,6 +25,15 @@ async function run(win){
  const frame=(count=2)=>win.webContents.executeJavaScript('new Promise((resolve,reject)=>{const P=__ldtk.classes["dn.Process"];let n='+count+';const next=()=>{const t=setTimeout(()=>reject(Error("Editor frame timeout")),15000);P.callAtTheBeginningOfNextFrame(()=>P.callAtTheEndOfCurrentFrame(()=>{clearTimeout(t);if(--n>0)next();else resolve(true)}))};next()})',true);
  await until('!!(globalThis.__ldtk&&__ldtk.App.ME&&document.querySelector("#page"))','Renderer bootstrap unavailable');
  win.setSize(1600,1000);win.show();win.focus();win.webContents.focus();win.webContents.setBackgroundThrottling(false);Menu.setApplicationMenu(null);await delay(750);
+ // Test the actual compiled Home page before opening a project.
+ await until('!!document.querySelector("#page.home .footer .smartiveGames")','Smartive Games link missing on Home');
+ await until('Array.from(document.querySelectorAll("#page.home .footer .studioLinks img")).length===4&&Array.from(document.querySelectorAll("#page.home .footer .studioLinks img")).every(i=>i.complete&&i.naturalWidth>0)','Local studio logo assets did not load');
+ const brand=await ev('(()=>{const a=document.querySelector(".footer .studioLinks a"),b=document.querySelector(".footer .smartiveGames"),r=a.getBoundingClientRect(),s=b.getBoundingClientRect();return {deepnight:a.getAttribute("href"),smartive:b.getAttribute("href"),ordered:s.left>=r.right,aligned:Math.abs((s.top+s.bottom-r.top-r.bottom)/2)<2}})()');
+ assert.equal(brand.deepnight,'https://deepnight.net');assert.equal(brand.smartive,'https://smartive.games/');assert(brand.ordered&&brand.aligned,'Studio links are not aligned side by side');
+ const external=await ev('(()=>{const shell=require("electron").shell,old=shell.openExternal,calls=[];try{shell.openExternal=url=>{calls.push(url);return Promise.resolve()};document.querySelector(".footer .smartiveGames").click();return calls;}finally{shell.openExternal=old;}})()');
+ assert.deepEqual(external,['https://smartive.games/'],'Home logo did not use the external browser handler');
+ assert.equal(await ev('location.href.endsWith("/assets/app.html")'),true,'Home link navigated the editor');
+ passed.push('Home: original local studio logos aligned; Smartive link uses Electron external browser');console.log('PASS: Home studio logo and external link');
  await win.webContents.executeJavaScript(fs.readFileSync(path.join(__dirname,'camera-preview-fixture.js'),'utf8'),true);
  const file=path.join(tmp,'notes.ldtk');
  await ev('cameraPreviewFixture.setup('+JSON.stringify(file)+')');
@@ -60,9 +69,14 @@ async function run(win){
   return ev('(()=>{const m='+ed+'.getMouse();return {x:m.get_worldXf(),y:m.get_worldYf()}})()');
  };
  const command=async name=>{await ev('__ldtk.App.ME.executeAppCommand(__ldtk.enums.AppCommand.'+name+')');await frame();};
+ const modeState=()=>ev('document.querySelector("li.addEditorNote").getAttribute("aria-pressed")==="true"');
+ const setMode=async enabled=>{
+  if(await modeState()!==enabled)await clickSelector('li.addEditorNote');
+  assert.equal(await modeState(),enabled,'Existing add-note toggle did not switch Notes Mode');
+ };
  const add=async(p,title,body)=>{
-  await clickSelector('li.addEditorNote');
-  await until('document.querySelector("li.addEditorNote").classList.contains("active")','Placement not armed');
+  await setMode(true);
+  await until('document.querySelector("li.addEditorNote").classList.contains("active")','Notes Mode not armed');
   await click(p);
   await until('!!document.querySelector(".noteEditor .noteTitle")','Note editor did not open');
   await ev('(()=>{document.querySelector(".noteEditor .noteTitle").value='+JSON.stringify(title)+';document.querySelector(".noteEditor .noteBody").value='+JSON.stringify(body)+';return true})()');
@@ -72,12 +86,19 @@ async function run(win){
  const canvasPoint=()=>ev('(()=>{const r=document.getElementById("webgl").getBoundingClientRect();return {x:Math.round(r.left+r.width*.60),y:Math.round(r.top+r.height*.36)}})()');
  const pass=message=>{passed.push(message);console.log('PASS: '+message);};
  await frame();
+ assert.equal(await modeState(),false,'New editor must start in ordinary map mode');
  const before=await ev('JSON.stringify('+ed+'.get_curLevel().toJson(true,true))');
  await add(await canvasPoint(),'First note','Zażółć\n<literal>');
  let all=await notes();assert.equal(all.length,1);const id=all[0].iid;
  assert.equal(all[0].text,'Zażółć\n<literal>');assert.equal(await ev(ed+'.needSaving'),true);
  assert.equal(await ev('JSON.stringify('+ed+'.get_curLevel().toJson(true,true))'),before,'Placing note changed level data');
  const card='[data-note-iid="'+id+'"]';
+ assert.equal(await modeState(),true,'Mode must remain active after adding a note');
+ const secondPos=await ev('(()=>{const r=document.getElementById("webgl").getBoundingClientRect();return {x:Math.round(r.left+r.width*.78),y:Math.round(r.top+r.height*.66)}})()');
+ await add(secondPos,'Second note','No toggle needed');
+ assert.equal((await notes()).length,2,'Cannot create consecutive notes in Notes Mode');
+ await command('C_Undo');assert.equal((await notes()).length,1);
+ assert.equal(await modeState(),true);
  const expandedBefore=(await notes())[0];
  await clickSelector(card+' button[aria-label="Collapse note"]');assert.equal((await notes())[0].collapsed,true);
  const compact=await ev('(()=>{const e=document.querySelector('+JSON.stringify(card)+'),r=e.getBoundingClientRect();return {width:r.width,height:r.height,buttons:[...e.querySelectorAll("button")].filter(b=>b.getBoundingClientRect().width>0).map(b=>b.getAttribute("aria-label")),titleVisible:e.querySelector(".editor-note-title").getBoundingClientRect().width>0}})()');
@@ -118,10 +139,15 @@ async function run(win){
  const clickThrough=await ev('(()=>{const r=document.querySelector('+JSON.stringify(card)+').getBoundingClientRect();return document.elementFromPoint(r.left+r.width/2,r.top+10)?.id})()');
  assert.equal(clickThrough,'webgl','Single Layer Mode note should not capture canvas clicks');
  await ev(ed+'.setSingleLayerMode(false)');await frame();
+ assert.equal(await modeState(),false,'Single Layer Mode must exit Notes Mode');
+ assert.equal(await ev('getComputedStyle(document.querySelector('+JSON.stringify(card)+')).pointerEvents'),'none');
+ await setMode(true);
  assert.equal(await ev('getComputedStyle(document.querySelector('+JSON.stringify(card)+')).pointerEvents'),'auto');
  pass('Single Layer Mode blocks note selection/actions and restores normal canvas hit testing');
  await clickSelector('li.showEditorNotes');assert.equal(await ev('getComputedStyle(document.getElementById("editorNotesOverlay")).display'),'none');
  await clickSelector('li.showEditorNotes');assert.equal((await notes()).length,1);
+ assert.equal(await modeState(),false,'Showing notes must not implicitly enter Notes Mode');
+ await setMode(true);
  pass('Native drag, note history and local visibility');
  // Real OS clipboard, native keyboard and immediate world-coordinate paste.
  await clickSelector(card+' .editor-note-title');
@@ -194,12 +220,8 @@ async function run(win){
  const menuAnchor=await pastePoint(.72,.74);
  const mp=await ev('({x:__ldtk.App.ME.lastKnownMouse.pageX,y:__ldtk.App.ME.lastKnownMouse.pageY})');
  assert.equal(await ev('document.elementFromPoint('+mp.x+','+mp.y+')?.id'),'webgl','Paste menu test target is covered');
- // The map menu must appear only on release, not consume a potential
- // eraser drag at mouse-down.
- await move({x:mp.x,y:mp.y});
- win.webContents.sendInputEvent({type:'mouseDown',x:mp.x,y:mp.y,button:'right',clickCount:1});await frame(1);
- assert(!await menuVisible(),'Map paste menu opened before distinguishing click and drag');
- win.webContents.sendInputEvent({type:'mouseUp',x:mp.x,y:mp.y,button:'right',clickCount:1});await frame(2);
+ // In the explicit note tool, secondary input belongs solely to notes.
+ await rightClick({x:mp.x,y:mp.y});
  assert(await menuVisible(),'Map right-click did not offer note paste');
  await menuAction('paste');
  let menuCopies=await notes();assert.equal(menuCopies.length,2);
@@ -224,6 +246,7 @@ async function run(win){
  const clip=clipboard.readText(),baseline=await notes();
  await ev(ed+'.setSingleLayerMode(true)');await frame();await pastePoint();await key('V');assert.deepEqual(await notes(),baseline);
  await ev(ed+'.setSingleLayerMode(false)');await frame();
+ await setMode(true);
  await move(await point('li.showEditorNotes'));await key('V');assert.deepEqual(await notes(),baseline);
  clipboard.writeText('ordinary text');await pastePoint();await key('V');assert.deepEqual(await notes(),baseline);
  const invalid=clip.split('\n----\n');invalid[2]=JSON.stringify({format:99,note:{}});
@@ -253,6 +276,19 @@ async function run(win){
  clipboard.writeText(clip);
  assert.equal(await ev('JSON.stringify('+ed+'.get_curLevel().toJson(true,true))'),sceneBefore,'Note clipboard modified scene data');
  pass('Native copy/cut/paste, one-key transactions, collapsed selection, OS text clipboard and restrictions');
+ // Leave a note payload in the OS clipboard. Toggle the existing button
+ // off and verify even clicks over a visible note are native scene input.
+ const noteScreen=await point(card+' .editor-note-title');
+ await setMode(false);
+ assert.equal(await ev('getComputedStyle(document.querySelector('+JSON.stringify(card)+')).pointerEvents'),'none');
+ assert.equal(await ev('document.elementFromPoint('+noteScreen.x+','+noteScreen.y+')?.id'),'webgl','Inactive note intercepts canvas input');
+ await rightClick({x:mp.x,y:mp.y});assert(!await menuVisible(),'Notes Mode OFF intercepted the scene eraser');
+ await pastePoint();await key('V');assert.deepEqual(await notes(),baseline,'Notes Mode OFF pasted a note');
+ assert(clipboard.readText().includes('CEditorNote'),'Leaving mode cleared the clipboard');
+ await setMode(true);
+ await clickSelector(card+' .editor-note-title');
+ assert.equal(await ev('document.querySelector('+JSON.stringify(card)+').classList.contains("selected")'),true,'Re-entering Notes Mode did not restore selection');
+ pass('Mode OFF passes pointer input through visible notes, disables note paste and preserves clipboard');
  assert.equal(await ev('document.querySelector("li.showEditorNotesInWorld").getAttribute("aria-pressed")'),'false');
  await ev('(()=>{const e='+ed+';e.setWorldMode(true,true);e.camera.setWorldPos(-800,-600);e.camera.setZoom(0.8);e.camera.cancelAllAutoMovements();return true})()');await frame();
  assert.equal(await ev('getComputedStyle(document.getElementById("editorNotesOverlay")).display'),'none','World notes should be hidden by default');
@@ -293,6 +329,8 @@ async function run(win){
  const second=path.join(tmp,'notes-other.ldtk');
  await ev('cameraPreviewFixture.setup('+JSON.stringify(second)+')');await frame(3);
  assert.equal((await notes()).length,0);
+ assert.equal(await modeState(),false,'Mode leaked to another project');
+ await setMode(true);
  await pastePoint();await key('V');
  const cross=(await notes())[0];assert(cross&&cross.iid!==id&&cross.collapsed);
  assert.equal(cross.text,original.text);assert.equal(cross.backgroundAlpha,original.backgroundAlpha);

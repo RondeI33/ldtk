@@ -1,3 +1,12 @@
+# 1.0.47
+
+## Dedicated Notes Mode and studio branding
+
+- Reuse the existing Add note (+▤) button as a persistent Notes Mode toggle. In the default OFF state, visible notes are non-interactive and normal painting, single-click erasing, dragging and scene shortcuts work even with a note in the clipboard.
+- In Notes Mode, left-click adds a note, right-click opens its clipboard actions, and note copy/cut/paste and Undo/Redo are isolated from scene editing. Preserve pan/zoom, opacity, compact notes, visibility and project compatibility.
+- Add the original Smartive Games mark and wordmark beside Deepnight Games on the welcome screen. Bundle the SVGs locally; click the logo to open https://smartive.games/ in the default browser. Keep upstream credit and links.
+- Extend native regressions to verify both input modes, note clipboard isolation, and the startup logo assets/link.
+
 # 1.0.46
 
 ## Editor note clipboard reliability and context menus

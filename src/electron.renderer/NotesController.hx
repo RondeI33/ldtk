@@ -21,6 +21,8 @@ class NotesController extends dn.Process {
 			},
 			clearSceneSelection: ()->owner.selectionTool.clear(),
 			writeClipboard: (payload:Dynamic)->App.ME.clipboard.copyEditorNote(payload),
+			readClipboard: ()->App.ME.clipboard.getEditorNotePayload(),
+			shortcutPrefix: App.isMac() ? "Cmd+" : "Ctrl+",
 			changed: ()->{
 				ui.LastChance.end();
 				owner.needSaving = true;
@@ -69,7 +71,7 @@ class NotesController extends dn.Process {
 		return owner.project!=null && owner.curWorld!=null && owner.curLevel!=null
 			&& viewAllowsNotes() && !notesLocked()
 			&& !owner.isLocked() && App.ME.focused && App.ME.hasGlContext
-			&& !owner.hasInputFocus() && !hasBlockingModal()
+			&& !nativeTextFocus() && !hasBlockingModal()
 			&& !ui.ValuePicker.exists() && !ui.CommandPalette.exists()
 			&& !owner.isCameraPreviewPlacing() && !owner.isSpecialToolActive()
 			&& owner.canStartCameraPlacement();
@@ -173,7 +175,9 @@ class NotesController extends dn.Process {
 	public function onCanvasDown(ev:hxd.Event,m:Coords):Bool {
 		if( bridge==null ) return false;
 		var consumed:Bool = bridge.onCanvasDown(ev.button,m.worldXf,m.worldYf,
-			ev.button==2 || App.ME.isKeyDown(K.SPACE));
+			ev.button==2 || App.ME.isKeyDown(K.SPACE),
+			m.pageX-js.Browser.window.pageXOffset,m.pageY-js.Browser.window.pageYOffset,
+			!App.ME.pointerHasModifiers);
 		if( consumed ) ev.cancel=true;
 		return consumed;
 	}
@@ -185,7 +189,8 @@ class NotesController extends dn.Process {
 	public function worldRemoved(iid:String) { if( bridge!=null ) bridge.worldRemoved(iid); }
 
 	public function handleKeyPress(key:Int):Bool {
-		if( bridge==null || notesLocked() || !viewAllowsNotes() || !isVisible() || owner.hasInputFocus() || hasBlockingModal() ) return false;
+		if( bridge==null || notesLocked() || !viewAllowsNotes() || !isVisible() || nativeTextFocus() || hasBlockingModal() ) return false;
+		if( bridge.isMenuOpen() ) return true;
 		if( key==K.DELETE && bridge.hasContext() ) return bridge.deleteSelected();
 		return bridge.hasContext() || bridge.isPlacing() || bridge.isGesturing();
 	}
@@ -202,7 +207,7 @@ class NotesController extends dn.Process {
 
 	function nativeTextFocus():Bool {
 		var focused=new J(js.Browser.document.activeElement);
-		return owner.hasInputFocus() || focused.is("input,textarea,select") ||
+		return focused.is("input,textarea,select") ||
 			focused.closest('[contenteditable]:not([contenteditable="false"])').length>0;
 	}
 
@@ -212,14 +217,14 @@ class NotesController extends dn.Process {
 	}
 
 	/** Same routing predicate used by App to suppress browser defaults and
-	    duplicate DOM/Heaps keyboard events, even when the action is rejected. */
+	    auto-repeat, even when the note action is rejected. */
 	public function ownsClipboardCommand(cmd:AppCommand):Bool {
 		if( !clipboardContext() ) return false;
 		switch cmd {
 			case C_CopySelection, C_CutSelection:
-				return bridge.hasContext() || bridge.isPlacing() || bridge.isGesturing();
+				return bridge.hasContext() || bridge.isPlacing() || bridge.isGesturing() || bridge.isMenuOpen();
 			case C_PasteSelection:
-				if( bridge.isPlacing() || bridge.isGesturing() ) return true;
+				if( bridge.isPlacing() || bridge.isGesturing() || bridge.isMenuOpen() ) return true;
 				if( App.ME.clipboard.is(CEditorNote) )
 					return pointerOnMap() || bridge.hasContext();
 				if( App.ME.clipboard.is(CSelection) && owner.canUseSelectionClipboard() )
@@ -237,7 +242,7 @@ class NotesController extends dn.Process {
 	function handleClipboardCommand(cmd:AppCommand):Bool {
 		if( !clipboardContext() ) return false;
 		if( cmd==C_PasteSelection && App.ME.clipboard.is(CSelection) && owner.canUseSelectionClipboard()
-			&& !bridge.isPlacing() && !bridge.isGesturing() ) {
+			&& !bridge.isPlacing() && !bridge.isGesturing() && !bridge.isMenuOpen() ) {
 			bridge.clearSelection();
 			return false; // Existing scene/template paste.
 		}
@@ -251,7 +256,9 @@ class NotesController extends dn.Process {
 			case C_CutSelection:
 				bridge.copySelected(true);
 			case C_PasteSelection:
-				if( App.ME.clipboard.is(CEditorNote) && pointerOnMap() ) {
+				if( bridge.isMenuOpen() )
+					bridge.pasteFromMenu();
+				else if( App.ME.clipboard.is(CEditorNote) && pointerOnMap() ) {
 					var m=owner.getMouse();
 					if( !bridge.pasteNote(App.ME.clipboard.getEditorNotePayload(),m.worldXf,m.worldYf) )
 						N.error("The copied editor note is invalid.");
@@ -273,8 +280,9 @@ class NotesController extends dn.Process {
 			cancel();
 			return false;
 		}
-		if( notesLocked() || !viewAllowsNotes() || !isVisible() || owner.hasInputFocus() || hasBlockingModal() ) return false;
+		if( notesLocked() || !viewAllowsNotes() || !isVisible() || nativeTextFocus() || hasBlockingModal() ) return false;
 		if( cmd==C_Back ) return bridge.escape();
+		if( bridge.isMenuOpen() ) return true;
 		if( !bridge.hasContext() && !bridge.isPlacing() && !bridge.isGesturing() ) return false;
 		switch cmd {
 			case C_Undo: if( !bridge.isPlacing() ) bridge.undo(); return true;

@@ -16,9 +16,9 @@ class App extends dn.Process {
 	public var jCanvas(get,never) : J; inline function get_jCanvas() return new J("#webgl");
 
 	public var lastKnownMouse : { pageX:Int, pageY:Int };
+	public var pointerHasModifiers(default,null) = false;
 	var curPageProcess : Null<Page>;
 	public var settings : Settings;
-	var exclusiveEditorKeys : Map<Int,Bool> = new Map();
 	var jsKeyDowns : Map<Int,Bool> = new Map();
 	var heapsKeyDowns : Map<Int,Bool> = new Map();
 	public var args: dn.Args;
@@ -93,6 +93,13 @@ class App extends dn.Process {
 		win.onfocus = onWindowFocus;
 		win.onresize = onAppResize;
 		win.onmousemove = onAppMouseMove;
+		// Capture the real mouse coordinates and modifiers before Heaps handles
+		// the canvas press. A missing Ctrl/Cmd key-up must not block a note menu.
+		win.addEventListener("mousedown",(ev:js.html.MouseEvent)->{
+			lastKnownMouse.pageX = ev.pageX;
+			lastKnownMouse.pageY = ev.pageY;
+			pointerHasModifiers = ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey;
+		},true);
 		#if debug
 		// Crash layer
 		win.onerror = (msg, url, lineNo, columnNo, error:js.lib.Error)->{
@@ -462,26 +469,63 @@ class App extends dn.Process {
 
 
 
+	/** These browser-backed editor shortcuts must have a single event source.
+	    macOS may omit a key-up when Cmd is released; a latch cleared only by
+	    key-up would suppress the next physical shortcut until window blur. */
+	function isDomEditorKey(key:Int):Bool {
+		return key==K.C || key==K.X || key==K.V || key==K.Z || key==K.Y;
+	}
+
+	function isDomRepeat(ev:js.jquery.Event):Bool {
+		if( ev==null ) return false;
+		var native:Dynamic = Reflect.field(ev,"originalEvent");
+		return (native!=null && Reflect.field(native,"repeat")==true)
+			|| Reflect.field(ev,"repeat")==true;
+	}
+
+	function syncDomModifiers(ev:js.jquery.Event) {
+		// Browser modifier flags are authoritative even after a lost key-up.
+		function sync(key:Int,down:Bool) {
+			if( down ) jsKeyDowns.set(key,true);
+			else {
+				jsKeyDowns.remove(key);
+				heapsKeyDowns.remove(key);
+			}
+		}
+		sync(K.CTRL,ev.ctrlKey);
+		sync(K.SHIFT,ev.shiftKey);
+		sync(K.ALT,ev.altKey);
+		jsMetaKeyDown=ev.metaKey;
+		if( !jsMetaKeyDown ) {
+			sync(91,false);
+			sync(93,false);
+		}
+	}
+
 	function onJsKeyDown(ev:js.jquery.Event) {
+		var wasDown = isKeyDown(ev.keyCode);
+		syncDomModifiers(ev);
 		if( ev.keyCode==K.TAB && !ui.Modal.hasAnyOpen() && !hasInputFocus() )
 			ev.preventDefault();
 
 		if( ev.keyCode==K.ALT )
 			ev.preventDefault();
 
-		if( !isKeyDown(ev.keyCode) )
+		if( !wasDown || isDomEditorKey(ev.keyCode) && !isDomRepeat(ev) )
 			onKeyDown(ev.keyCode);
-		jsMetaKeyDown = ev.metaKey;
 		jsKeyDowns.set(ev.keyCode, true);
 		onKeyPress(ev.keyCode,ev);
 	}
 
 	function onJsKeyUp(ev:js.jquery.Event) {
-		jsMetaKeyDown = false;
+		syncDomModifiers(ev);
 		onKeyUp(ev.keyCode);
 	}
 
 	function onHeapsKeyDown(ev:hxd.Event) {
+		// The HTML5 Heaps backend receives the same native keyboard event.
+		// Do not dispatch these keys twice or depend on their release ordering.
+		if( isDomEditorKey(ev.keyCode) ) return;
 		if( !isKeyDown(ev.keyCode) )
 			onKeyDown(ev.keyCode);
 		heapsKeyDowns.set(ev.keyCode, true);
@@ -489,7 +533,7 @@ class App extends dn.Process {
 	}
 
 	function onHeapsKeyUp(ev:hxd.Event) {
-		onKeyUp(ev.keyCode);
+		if( !isDomEditorKey(ev.keyCode) ) onKeyUp(ev.keyCode);
 	}
 
 	function onWindowCloseButton() {
@@ -540,7 +584,6 @@ class App extends dn.Process {
 
 
 	function onKeyUp(keyCode:Int) {
-		exclusiveEditorKeys.remove(keyCode);
 		jsKeyDowns.remove(keyCode);
 		heapsKeyDowns.remove(keyCode);
 
@@ -591,6 +634,12 @@ class App extends dn.Process {
 
 	function onKeyPress(keyCode:Int, ?jsEvent:js.jquery.Event) {
 		if( handleNativeTextClipboard(keyCode,jsEvent) ) return;
+		// Use the current DOM flags for clipboard and ordinary X/Y/Z shortcuts
+		// alike, rather than a potentially stale modifier state.
+		var shift = jsEvent==null ? isShiftDown() : jsEvent.shiftKey;
+		var primary = jsEvent==null ? isCtrlCmdDown() : (isMac() ? jsEvent.metaKey : jsEvent.ctrlKey);
+		var macCtrl = jsEvent==null ? isMacCtrlDown() : isMac() && jsEvent.ctrlKey;
+		var alt = jsEvent==null ? isAltDown() : jsEvent.altKey;
 		// Propagate to current page
 		if( hasPage() && !curPageProcess.isPaused() )
 			curPageProcess.onKeyPress(keyCode);
@@ -618,16 +667,7 @@ class App extends dn.Process {
 			if( kb.keyCode!=keyCode )
 				continue;
 
-			if( kb.shift && !App.ME.isShiftDown() || !kb.shift && App.ME.isShiftDown() )
-				continue;
-
-			if( kb.ctrlCmd && !App.ME.isCtrlCmdDown() || !kb.ctrlCmd && App.ME.isCtrlCmdDown() )
-				continue;
-
-			if( kb.macCtrl && !App.ME.isMacCtrlDown() || !kb.macCtrl && App.ME.isMacCtrlDown() )
-				continue;
-
-			if( kb.alt && !App.ME.isAltDown() || !kb.alt && App.ME.isAltDown() )
+			if( kb.shift!=shift || kb.ctrlCmd!=primary || kb.macCtrl!=macCtrl || kb.alt!=alt )
 				continue;
 
 			if( !kb.allowInInputs && hasInputFocus() )
@@ -636,15 +676,11 @@ class App extends dn.Process {
 			if( kb.navKeys!=null && kb.navKeys!=settings.v.navigationKeys )
 				continue;
 
-			// DOM and Heaps can deliver the same physical key. Run an owned
-			// clipboard/history command at most once until key-up, while still
-			// preventing the browser's default on its DOM delivery.
-			var exclusive = exclusiveEditorKeys.exists(keyCode) ||
-				(Editor.exists() && Editor.ME.ownsExclusiveEditorKey(kb.command));
-			if( exclusive ) {
+			// Clipboard keys are already DOM-only. Suppress true auto-repeat,
+			// not future presses whose key-up happened to be lost.
+			if( Editor.exists() && Editor.ME.ownsExclusiveEditorKey(kb.command) ) {
 				if( jsEvent!=null ) jsEvent.preventDefault();
-				if( exclusiveEditorKeys.exists(keyCode) ) break;
-				exclusiveEditorKeys.set(keyCode,true);
+				if( isDomRepeat(jsEvent) ) break;
 			}
 			executeAppCommand(kb.command);
 			break;
@@ -812,7 +848,6 @@ class App extends dn.Process {
 			return;
 
 		focused = true;
-		exclusiveEditorKeys = new Map();
 		jsKeyDowns = new Map();
 		heapsKeyDowns = new Map();
 		jsMetaKeyDown = false;
@@ -828,7 +863,6 @@ class App extends dn.Process {
 
 		focused = false;
 		overCanvas = false;
-		exclusiveEditorKeys = new Map();
 		jsKeyDowns = new Map();
 		heapsKeyDowns = new Map();
 		jsMetaKeyDown = false;

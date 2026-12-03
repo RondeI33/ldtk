@@ -7,7 +7,7 @@ app.commandLine.appendSwitch('no-sandbox');
 if(process.platform==='linux'){app.commandLine.appendSwitch('use-gl','angle');app.commandLine.appendSwitch('use-angle','swiftshader');}
 const passed=[],delay=ms=>new Promise(r=>setTimeout(r,ms));
 let running=false;
-const timeout=setTimeout(()=>{console.error('Notes smoke timed out');app.exit(1);},process.platform==='darwin'?480000:270000);
+const timeout=setTimeout(()=>{console.error('Notes smoke timed out');app.exit(1);},process.platform==='darwin'?660000:360000);
 app.on('browser-window-created',(_,win)=>win.webContents.on('did-finish-load',()=>{
  if(running||!win.webContents.getURL().endsWith('/assets/app.html'))return;running=true;
  run(win).then(()=>{clearTimeout(timeout);app.exit(0);}).catch(async e=>{
@@ -40,6 +40,12 @@ async function run(win){
  const move=async p=>{win.webContents.sendInputEvent({type:'mouseMove',...p});await frame();};
  const click=async p=>{await move(p);win.webContents.sendInputEvent({type:'mouseDown',...p,button:'left',clickCount:1});await frame(1);win.webContents.sendInputEvent({type:'mouseUp',...p,button:'left',clickCount:1});await frame(2);};
  const clickSelector=async s=>click(await point(s));
+ const rightClick=async p=>{
+  await move(p);win.webContents.sendInputEvent({type:'mouseDown',...p,button:'right',clickCount:1});await frame(1);
+  win.webContents.sendInputEvent({type:'mouseUp',...p,button:'right',clickCount:1});await frame(2);
+ };
+ const menuAction=async action=>clickSelector('.editor-note-context-menu button[data-note-action="'+action+'"]');
+ const menuVisible=()=>ev('!!document.querySelector(".editor-note-context-menu")');
  const primary=process.platform==='darwin'?'meta':'control',modifierKey=process.platform==='darwin'?'Meta':'Control';
  const key=async code=>{
   win.webContents.sendInputEvent({type:'keyDown',keyCode:modifierKey,modifiers:[primary]});await frame(1);
@@ -133,7 +139,26 @@ async function run(win){
  assert(pasted);assert(Math.abs(pasted.x-expected.x)<.01&&Math.abs(pasted.y-expected.y)<.01,'Paste did not follow world cursor');
  assert.deepEqual({...pasted,iid:id,x:original.x,y:original.y},original);
  assert.equal(await ev('document.querySelector('+JSON.stringify('[data-note-iid="'+pasted.iid+'"]')+').classList.contains("selected")'),true);
+ // Copy the just-pasted note, not the original, in the same window and
+ // replace a stale external clipboard value. No blur/focus reset is allowed.
+ await ev('(()=>{window.noteFocusChanges=0;window.addEventListener("blur",()=>window.noteFocusChanges++);return true})()');
+ clipboard.writeText('repeated-copy-sentinel');await key('C');
+ assert(clipboard.readText().includes('CEditorNote'),'Copy after first paste did not update clipboard');
  await key('V');copies=await notes();assert.equal(copies.length,3);assert.equal(new Set(copies.map(n=>n.iid)).size,3);
+ // Model the lost Cmd+V key-up seen on macOS, with two distinct non-repeat
+ // DOM keydowns and one true auto-repeat. The latter must not duplicate.
+ const domV=async(repeat=false,up=false)=>{
+  const opts={bubbles:true,cancelable:true,key:'v',code:'KeyV',keyCode:86,which:86,repeat,metaKey:!up&&process.platform==='darwin',ctrlKey:!up&&process.platform!=='darwin'};
+  await ev('(()=>{const e=new KeyboardEvent('+JSON.stringify(up?'keyup':'keydown')+','+JSON.stringify(opts)+');Object.defineProperty(e,"keyCode",{value:86});Object.defineProperty(e,"which",{value:86});document.body.dispatchEvent(e);return true})()');
+  await frame();
+ };
+ await domV();assert.equal((await notes()).length,4);
+ await domV(true);assert.equal((await notes()).length,4,'Auto-repeat pasted more than once');
+ await domV();assert.equal((await notes()).length,5,'Missing key-up blocked a new physical shortcut');
+ await domV(false,true);
+ assert.equal(await ev('window.noteFocusChanges'),0,'Regression unexpectedly changed window focus');
+ await key('Z');assert.equal((await notes()).length,4);
+ await key('Z');assert.equal((await notes()).length,3);
  await key('Z');assert.equal((await notes()).length,2);
  await key('Z');assert.deepEqual(await notes(),[original]);
  await key('Y');assert.equal((await notes()).length,2);
@@ -159,6 +184,35 @@ async function run(win){
  assert.equal(cutPaste.backgroundAlpha,original.backgroundAlpha);
  await key('Z');await key('Z');assert.equal((await notes())[0].iid,id);
  await clickSelector(card+' button[aria-label="Expand note"]');
+ // Right-click the note itself, then paste at a separate map position.
+ // Selecting a menu action moves the pointer, but placement must stay at
+ // the saved right-click anchor. Context cut/undo use the same history.
+ const menuBaseline=await notes();
+ await rightClick(await point(card+' .editor-note-title'));
+ assert(await menuVisible(),'Right-click expanded note did not open menu');
+ await menuAction('copy');assert(clipboard.readText().includes('CEditorNote'));assert(!await menuVisible());
+ const menuAnchor=await pastePoint(.72,.74);
+ const mp=await ev('({x:__ldtk.App.ME.lastKnownMouse.pageX,y:__ldtk.App.ME.lastKnownMouse.pageY})');
+ assert.equal(await ev('document.elementFromPoint('+mp.x+','+mp.y+')?.id'),'webgl','Paste menu test target is covered');
+ await rightClick({x:mp.x,y:mp.y});assert(await menuVisible(),'Map right-click did not offer note paste');
+ await menuAction('paste');
+ let menuCopies=await notes();assert.equal(menuCopies.length,2);
+ const menuPasted=menuCopies.find(n=>n.iid!==id);
+ assert(menuPasted&&Math.abs(menuPasted.x-menuAnchor.x)<.01&&Math.abs(menuPasted.y-menuAnchor.y)<.01,'Context paste moved to menu button instead of click position');
+ assert.deepEqual({...menuPasted,iid:id,x:menuBaseline[0].x,y:menuBaseline[0].y},menuBaseline[0]);
+ await key('Z');assert.deepEqual(await notes(),menuBaseline);
+ await clickSelector(card+' button[aria-label="Collapse note"]');
+ await rightClick(await point(card+' button[aria-label="Expand note"]'));
+ assert(await menuVisible(),'Collapsed note did not offer context actions');
+ await menuAction('cut');assert.equal((await notes()).length,0);
+ await rightClick({x:mp.x,y:mp.y});await menuAction('paste');
+ assert((await notes())[0].collapsed,'Cut/paste lost collapsed state');
+ await key('Z');await key('Z');assert.equal((await notes())[0].iid,id);
+ await clickSelector(card+' button[aria-label="Expand note"]');
+ await rightClick(await point(card+' .editor-note-title'));assert(await menuVisible());
+ await command('C_Back');assert(!await menuVisible(),'Escape did not dismiss note menu');
+ assert.deepEqual(await notes(),menuBaseline);
+ pass('Right-click copy/cut/paste for expanded and collapsed notes, fixed anchor and history');
  // Reject note paste in Single Layer Mode, under side panels, and from
  // ordinary clipboard text. Native clipboard text editing stays native.
  const clip=clipboard.readText(),baseline=await notes();

@@ -38,3 +38,12 @@
 .noteEditor .noteOpacityValue{text-align:right;font-variant-numeric:tabular-nums}
 .noteEditor .noteOpacitySwatch{height:24px;border:1px solid #737f9d;border-radius:3px;overflow:hidden;background:repeating-conic-gradient(#bbb 0% 25%,#555 0% 50%) 0 0/12px 12px}
 .noteEditor .noteOpacitySwatch span{display:block;width:100%;height:100%}
+
+/* Note clipboard context menu, outside the scaled/clipped card overlay. */
+#page.editor .editor-note-context-root{position:fixed;inset:0;z-index:95;pointer-events:none}
+#page.editor .editor-note-context-backdrop{position:absolute;inset:0;pointer-events:auto;background:transparent}
+#page.editor .editor-note-context-menu{position:absolute;top:0;left:0;min-width:190px;max-width:calc(100vw - 8px);padding:4px;box-sizing:border-box;pointer-events:auto;display:flex;flex-direction:column;gap:2px;background:#252b36;border:1px solid #59677f;border-radius:5px;box-shadow:0 6px 24px #0009;outline:none}
+#page.editor .editor-note-context-menu button{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;margin:0;padding:7px 9px;border:0;border-radius:3px;box-shadow:none;background:transparent;color:#e5eaf4;text-align:left;font:12px/1.3 system-ui,sans-serif;cursor:pointer;white-space:nowrap}
+#page.editor .editor-note-context-menu button:not(:disabled):hover,#page.editor .editor-note-context-menu button:not(:disabled):focus-visible{background:#46536b;outline:none}
+#page.editor .editor-note-context-menu button:disabled{opacity:.42;cursor:default}
+#page.editor .note-context-shortcut{font-size:11px;color:#b5c3d9}

@@ -177,7 +177,7 @@ class NotesController extends dn.Process {
 		var consumed:Bool = bridge.onCanvasDown(ev.button,m.worldXf,m.worldYf,
 			ev.button==2 || App.ME.isKeyDown(K.SPACE),
 			m.pageX-js.Browser.window.pageXOffset,m.pageY-js.Browser.window.pageYOffset,
-			!App.ME.hasAnyToggleKeyDown());
+			!App.ME.pointerHasModifiers);
 		if( consumed ) ev.cancel=true;
 		return consumed;
 	}
@@ -217,7 +217,7 @@ class NotesController extends dn.Process {
 	}
 
 	/** Same routing predicate used by App to suppress browser defaults and
-	    duplicate DOM/Heaps keyboard events, even when the action is rejected. */
+	    auto-repeat, even when the note action is rejected. */
 	public function ownsClipboardCommand(cmd:AppCommand):Bool {
 		if( !clipboardContext() ) return false;
 		switch cmd {

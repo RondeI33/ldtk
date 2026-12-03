@@ -192,7 +192,7 @@ async function run(win){
  assert(await menuVisible(),'Right-click expanded note did not open menu');
  await menuAction('copy');assert(clipboard.readText().includes('CEditorNote'));assert(!await menuVisible());
  const menuAnchor=await pastePoint(.72,.74);
- const mp=await ev('({...__ldtk.App.ME.lastKnownMouse,x:__ldtk.App.ME.lastKnownMouse.pageX,y:__ldtk.App.ME.lastKnownMouse.pageY})');
+ const mp=await ev('({x:__ldtk.App.ME.lastKnownMouse.pageX,y:__ldtk.App.ME.lastKnownMouse.pageY})');
  assert.equal(await ev('document.elementFromPoint('+mp.x+','+mp.y+')?.id'),'webgl','Paste menu test target is covered');
  await rightClick({x:mp.x,y:mp.y});assert(await menuVisible(),'Map right-click did not offer note paste');
  await menuAction('paste');

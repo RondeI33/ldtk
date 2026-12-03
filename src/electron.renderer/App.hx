@@ -16,6 +16,7 @@ class App extends dn.Process {
 	public var jCanvas(get,never) : J; inline function get_jCanvas() return new J("#webgl");
 
 	public var lastKnownMouse : { pageX:Int, pageY:Int };
+	public var pointerHasModifiers(default,null) = false;
 	var curPageProcess : Null<Page>;
 	public var settings : Settings;
 	var jsKeyDowns : Map<Int,Bool> = new Map();
@@ -92,6 +93,13 @@ class App extends dn.Process {
 		win.onfocus = onWindowFocus;
 		win.onresize = onAppResize;
 		win.onmousemove = onAppMouseMove;
+		// Capture the real mouse coordinates and modifiers before Heaps handles
+		// the canvas press. A missing Ctrl/Cmd key-up must not block a note menu.
+		win.addEventListener("mousedown",(ev:js.html.MouseEvent)->{
+			lastKnownMouse.pageX = ev.pageX;
+			lastKnownMouse.pageY = ev.pageY;
+			pointerHasModifiers = ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey;
+		},true);
 		#if debug
 		// Crash layer
 		win.onerror = (msg, url, lineNo, columnNo, error:js.lib.Error)->{

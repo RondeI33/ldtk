@@ -238,13 +238,21 @@ module.exports = (function notesModule(){
         if(e.button===0&&canEdit()){select(id);e.stopPropagation();}
       });
       head.addEventListener('dblclick',e=>{if(!cardIsCollapsed(id)&&!e.target.closest('button')&&canEdit()){const n=store.get(world,id);if(n)edit(n);}});
-      el.addEventListener('contextmenu',e=>{
+      function noteContext(e){
         e.preventDefault();e.stopPropagation();
         const c=syncContext();
+        if(menu?.id===id)return;
         if(!clipboardReady()||!c?.view||!store.get(world,id))return;
         const p=worldPoint(c.view,e.clientX-c.view.left,e.clientY-c.view.top);
         openClipboardMenu(id,e.clientX,e.clientY,p.x,p.y);
-      });
+      }
+      // Pointerdown makes secondary clicks work even if the embedded
+      // browser does not deliver contextmenu (e.g. some native input paths).
+      el.addEventListener('pointerdown',e=>{
+        if(e.button===2 || host.shortcutPrefix==='Cmd+'&&e.button===0&&e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey)
+          noteContext(e);
+      },true);
+      el.addEventListener('contextmenu',noteContext);
       el.addEventListener('wheel',e=>{
         if(e.target.closest('.editor-note-text')&&body.scrollHeight>body.clientHeight&&!e.ctrlKey)return;
         const c=current();if(!c||!c.view||gesture||editing||!c.interactive)return;
@@ -332,7 +340,10 @@ module.exports = (function notesModule(){
         else if(e.key==='ArrowDown'||e.key==='ArrowUp'){
           e.preventDefault();e.stopPropagation();
           const enabled=[...panel.querySelectorAll('button:not(:disabled)')],idx=enabled.indexOf(document.activeElement);
-          if(enabled.length)enabled[(idx+(e.key==='ArrowDown'?1:idx<0?0:-1)+enabled.length)%enabled.length].focus();
+          if(enabled.length){
+            const next=idx<0?(e.key==='ArrowDown'?0:enabled.length-1):(idx+(e.key==='ArrowDown'?1:-1)+enabled.length)%enabled.length;
+            enabled[next].focus();
+          }
         }
       });
       root.append(backdrop,panel);document.querySelector('#page').append(root);menu=token;

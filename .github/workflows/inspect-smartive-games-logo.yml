@@ -1,0 +1,63 @@
+name: Inspect official Smartive Games brand asset
+on:
+  push:
+    branches: [asset/smartive-games-logo-1.0.47]
+    paths: ['.github/workflows/inspect-smartive-games-logo.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Locate official logo on the studio website
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.parse, re, json, base64, hashlib
+          from html.parser import HTMLParser
+          class Assets(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.images = []
+                  self.links = []
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  if tag in ('img', 'source', 'use'):
+                      self.images.append({k:v for k,v in a.items() if k in ('src','srcset','alt','class','href','xlink:href','data-src','width','height')})
+                  if tag == 'a' and a.get('href'):
+                      self.links.append(a['href'])
+          def download(url, limit):
+              req=urllib.request.Request(url, headers={'User-Agent':'Mozilla/5.0 (compatible; LDTK-Smartive brand asset import)'})
+              with urllib.request.urlopen(req,timeout=18) as res:
+                  data=res.read(limit+1)
+                  if len(data)>limit: raise ValueError('Asset exceeds size limit')
+                  return res.geturl(),res.headers.get_content_type(),data
+          candidates={}
+          for page in ['https://smartive.games/en/','https://smartive.games/en/press-kit/']:
+              try:
+                  final,typ,data=download(page,2000000)
+                  html=data.decode('utf-8','replace')
+                  parser=Assets(); parser.feed(html)
+                  print('PAGE',final,typ)
+                  for item in parser.images:
+                      print('IMAGE',json.dumps(item,ensure_ascii=True)[:1500])
+                      if re.search(r'logo|brand|smartive.games',json.dumps(item),re.I):
+                          url=item.get('src') or item.get('data-src') or item.get('href')
+                          if url and not url.startswith(('data:','#')):
+                              candidates[urllib.parse.urljoin(final,url)]=item
+                  for href in parser.links:
+                      if re.search(r'\.zip|logo|brand',href,re.I): print('LINK',urllib.parse.urljoin(final,href))
+                  for svg in re.findall(r'<svg\b[\s\S]*?</svg>',html,re.I):
+                      if re.search(r'logo|brand|smartive',svg[:2000],re.I):
+                          if len(svg)<100000: print('INLINE_SVG',base64.b64encode(svg.encode()).decode())
+              except Exception as e: print('PAGE_ERROR',page,str(e))
+          for url,attrs in list(candidates.items())[:12]:
+              try:
+                  if urllib.parse.urlparse(url).scheme!='https': continue
+                  final,typ,data=download(url,180000)
+                  if typ not in ('image/svg+xml','image/png','image/webp','image/jpeg'): continue
+                  print('ASSET',json.dumps({'url':final,'mime':typ,'sha256':hashlib.sha256(data).hexdigest(),'size':len(data),'attributes':attrs}))
+                  print('BASE64',base64.b64encode(data).decode())
+              except Exception as e: print('ASSET_ERROR',url,str(e))
+          PY

@@ -549,11 +549,15 @@ class Editor extends Page {
 		return App.ME.hasInputFocus();
 	}
 
-	/** Central predicate for physical shortcut de-duplication in App. */
+	/** Notes alone use the capture-phase, key-up-independent path.
+	    Scene commands retain their existing Heaps/DOM event lifecycle. */
+	public function ownsNoteClipboardKey(cmd:AppCommand):Bool {
+		return notesController!=null && (notesController.ownsClipboardCommand(cmd) || notesController.ownsHistoryCommand(cmd));
+	}
+
+	/** Central predicate for scene clipboard de-duplication in App. */
 	public function ownsExclusiveEditorKey(cmd:AppCommand):Bool {
-		if( notesController!=null && (notesController.ownsClipboardCommand(cmd) || notesController.ownsHistoryCommand(cmd)) )
-			return true;
-		return (cmd==C_CopySelection || cmd==C_PasteSelection) && canUseSelectionClipboard();
+		return ownsNoteClipboardKey(cmd) || (cmd==C_CopySelection || cmd==C_PasteSelection) && canUseSelectionClipboard();
 	}
 
 	/** Scene clipboard shortcuts belong to an idle level canvas, not form editing. */

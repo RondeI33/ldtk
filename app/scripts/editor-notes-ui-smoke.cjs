@@ -335,6 +335,33 @@ async function run(win){
  const cross=(await notes())[0];assert(cross&&cross.iid!==id&&cross.collapsed);
  assert.equal(cross.text,original.text);assert.equal(cross.backgroundAlpha,original.backgroundAlpha);
  pass('Cross-project note paste with a fresh IID');
+ // Seed a large mixed collection through the real store. This is the last
+ // fixture so the synthetic data cannot interfere with other history tests.
+ await setMode(false);
+ assert.equal(await ev('(()=>{const e='+ed+',s=e.project.editorNotes,world=e.curWorldIid,rows={};for(let i=0;i<250;i++){rows["bulk-"+i]={x:(i%20)*95,y:Math.floor(i/20)*65,width:160+i%40,height:80+i%30,title:"Bulk "+i,text:"Note content "+i,collapsed:i%3===0,backgroundEnabled:i%4!==0,backgroundColor:i%2?"#FFE08A":"#80CAFF",backgroundAlpha:(i%11)/10};}const ok=s.load(true,{version:1,worlds:{[world]:{notes:rows},"other-test-world":{notes:{"other-note":rows["bulk-0"]}}}});e.needSaving=false;return ok})()'),true);
+ const overlayCount=()=>ev('document.querySelectorAll("#editorNotesOverlay .editor-note").length');
+ const visibility=()=>ev('(()=>{const b=document.querySelector("li.showEditorNotes"),o=document.getElementById("editorNotesOverlay"),slash=b.querySelector(".noteVisibilitySlash");return {pressed:b.getAttribute("aria-pressed"),active:b.classList.contains("active"),hidden:getComputedStyle(o).display==="none",crossed:getComputedStyle(slash).display!=="none"}})()');
+ await until('document.querySelectorAll("#editorNotesOverlay .editor-note").length===250','Bulk notes were not rendered');
+ const snapshot=await ev('JSON.stringify('+ed+'.project.editorNotes.snapshot())');
+ const revision=await ev(ed+'.project.editorNotes.revision()');
+ const sceneSnapshot=await ev('JSON.stringify('+ed+'.get_curLevel().toJson(true,true))');
+ assert.deepEqual(await visibility(),{pressed:'true',active:true,hidden:false,crossed:false});
+ for(let i=0;i<3;i++){
+  await clickSelector('li.showEditorNotes');
+  assert.deepEqual(await visibility(),{pressed:'false',active:false,hidden:true,crossed:true},'Hide all notes must update the overlay and icon together');
+  assert.equal(await modeState(),false);
+  assert.equal(await overlayCount(),250,'Hiding should retain cached note cards');
+  assert.equal(await ev('JSON.stringify('+ed+'.project.editorNotes.snapshot())'),snapshot);
+  await clickSelector('li.showEditorNotes');
+  assert.deepEqual(await visibility(),{pressed:'true',active:true,hidden:false,crossed:false},'Show all notes must update the overlay and icon together');
+  assert.equal(await overlayCount(),250);
+  assert.equal(await modeState(),false);
+  assert.equal(await ev('JSON.stringify('+ed+'.project.editorNotes.snapshot())'),snapshot);
+  assert.equal(await ev(ed+'.project.editorNotes.revision()'),revision);
+  assert.equal(await ev(ed+'.needSaving'),false,'Visibility must not dirty the project');
+  assert.equal(await ev('JSON.stringify('+ed+'.get_curLevel().toJson(true,true))'),sceneSnapshot);
+ }
+ pass('One-click global visibility: 250 mixed notes, three cycles, matching visual state, unchanged multi-world data and no project edits');
  fs.writeFileSync(path.join(output,'results.json'),JSON.stringify({status:'passed',passed,platform:process.platform},null,2));
 }
 require(path.join(root,'assets/main.js'));

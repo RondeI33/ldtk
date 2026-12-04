@@ -51,3 +51,9 @@
 /* Notes Mode is explicit; inactive cards never receive canvas input. */
 #page.editor:not(.notesMode) #editorNotesOverlay .editor-note{pointer-events:none}
 #page.editor #editingOptions .addEditorNote.active .editorNoteIcon{color:#ffdc81}
+
+/* The global visibility button has a recognizable on/off glyph, independent of Notes Mode. */
+#page.editor #editingOptions .showEditorNotes .noteVisibilityIcon{opacity:.9}
+#page.editor #editingOptions .showEditorNotes .noteVisibilitySlash{stroke:#ff8c8c;stroke-width:3}
+#page.editor #editingOptions .showEditorNotes.active .noteVisibilityIcon{color:#ffdc81;opacity:1}
+#page.editor #editingOptions .showEditorNotes.active .noteVisibilitySlash{display:none}

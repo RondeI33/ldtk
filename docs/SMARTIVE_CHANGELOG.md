@@ -1,3 +1,11 @@
+# 1.0.49
+
+## Globalne ukrywanie i wyświetlanie notatek
+
+- W sekcji Visuals, tuż przy Zen mode, użyj przycisku z ikoną notatki, aby jednym kliknięciem ukryć lub przywrócić wszystkie notatki w projekcie. Przekreślona ikona oznacza ukryte notatki, a podświetlona zwykła ikona oznacza włączoną widoczność.
+- Ukrywanie nie zmienia treści, położenia, rozmiaru, kolorów ani stanu zwinięcia notatek; nie wymaga zapisu projektu. Przełącznik jest niezależny od Notes Mode, a ustawienie Visible in World View pozostaje bez zmian.
+- Rozszerzono natywne testy regresji o 250 notatek i trzy cykle ukrywania/wyświetlania, sprawdzające stan ikony, niezmienność danych wielu światów i brak zmian w levelu.
+
 # 1.0.48
 
 ## Eksport graficzny leveli z Entities (PNG / SVG)

@@ -42,6 +42,15 @@
 			<div class="icon zen on"></div>
 			<div class="icon zen off"></div>
 		</li>
+		<li class="showEditorNotes active" role="button" tabindex="0" aria-label="Show all editor notes" aria-pressed="true" title="**Show / hide all notes** Toggle every editor note in the project at once. Crossed-out note: hidden. Normal note: visible where allowed by Visible in World View. Does not change note data or enable Notes Mode." tip="right">
+			<div class="editorNoteIcon noteVisibilityIcon" aria-hidden="true">
+				<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+					<rect x="4" y="3" width="16" height="18" rx="2"/>
+					<path d="M8 8h8M8 12h8M8 16h5"/>
+					<path class="noteVisibilitySlash" d="M2 2l20 20"/>
+				</svg>
+			</div>
+		</li>
 
 		<li class="variablePreviews" title="**Variable previews** Show or hide entity variable/field previews in the level view. This only changes editor visuals; values and exported data are untouched." tip="right">
 			<div class="icon showDetailsOn on"></div>
@@ -63,9 +72,6 @@
 			<div class="icon singleLayer"></div>
 		</li>
 
-		<li class="showEditorNotes active" role="button" tabindex="0" aria-label="Show editor notes" aria-pressed="true" title="**Editor notes** Show or hide all notes in this project." tip="right">
-			<div class="editorNoteIcon">▤</div>
-		</li>
 		<li class="showEditorNotesInWorld" role="button" tabindex="0" aria-label="Visible in World View" aria-pressed="false" title="**Visible in World View** Keep notes visible when zoomed out to the world. Off by default. The global Show editor notes toggle still takes priority." tip="right">
 			<div class="editorNoteIcon worldNoteIcon">W▤</div>
 		</li>

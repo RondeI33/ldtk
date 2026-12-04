@@ -43,39 +43,58 @@
 		<div class="locate"></div>
 	</dd>
 
-	<dt class="notSimplified">
-		<label for="png">Export as PNG</label>
-		<info>This option allows you to export 'flattened' PNG screenshots of the levels in addition to the JSON data, every time you save the project.</info>
+	<dt class="full"><h3>Graphic export</h3></dt>
+	<dt>
+		<label for="graphicExportScope">Export scope</label>
+		<info>Export the current level or the entire active world as one file. Uses the current editor data, including unsaved edits.</info>
 	</dt>
-	<dd class="imageExportMode notSimplified">
-		<div class="locate"></div>
-
-		<select></select>
+	<dd>
+		<select id="graphicExportScope">
+			<option value="level">Current level</option>
+			<option value="world">Entire current world</option>
+		</select>
 	</dd>
-
-	<dt class="notSimplified">
-		<label for="exportSvg">Export as SVG (one per level)</label>
-		<info>Save a self-contained SVG for each level on project save. Visual layers are separate embedded PNG images, not converted to vectors. No external image files are required.</info>
+	<dt>
+		<label for="graphicExportScale">PNG scale</label>
+		<info>Use a smaller scale for large worlds. SVG always keeps native coordinates and embeds individual level layers.</info>
 	</dt>
-	<dd class="svgExport notSimplified">
-		<input type="checkbox" name="exportSvg" id="exportSvg"/>
-		<div class="locate"></div>
+	<dd>
+		<select id="graphicExportScale">
+			<option value="1">100% (native resolution)</option>
+			<option value="2">50%</option>
+			<option value="4">25%</option>
+			<option value="8">12.5%</option>
+		</select>
 	</dd>
-
-	<dt class="imageExportOnly notSimplified">
+	<dt>
 		<label for="exportEntities">Include Entities in graphic export</label>
 		<info>Include placed Entities in PNG and SVG images, including their sprites, shapes and configured names. Editor selections, field overlays and notes are excluded.</info>
 	</dt>
-	<dd class="imageExportOnly notSimplified">
+	<dd>
 		<input type="checkbox" name="exportEntities" id="exportEntities"/>
 	</dd>
-
-	<dt class="imageExportOnly notSimplified">
-		Also export level backgrounds
-		<info>Include the level background color or image in PNG and SVG exports.</info>
+	<dt>
+		<label for="exportLevelBg">Also export level backgrounds</label>
+		<info>Include the level background color or image. Gaps between levels are transparent.</info>
 	</dt>
-	<dd class="imageExportOnly notSimplified">
+	<dd>
 		<input type="checkbox" name="exportLevelBg" id="exportLevelBg"/>
+	</dd>
+	<dt>
+		Export now
+		<info>Choose where to save the exported file. SVG is self-contained with separate embedded raster layers, not a fully vector image.</info>
+	</dt>
+	<dd class="manualGraphicExport">
+		<button type="button" class="exportGraphicPng">Export as PNG</button>
+		<button type="button" class="exportGraphicSvg">Export as SVG</button>
+	</dd>
+	<dt class="notSimplified">
+		<label>Automatic PNG export on save (optional)</label>
+		<info>Legacy engine asset export. Disable this if you only want manual image exports. SVG reports are never generated on save.</info>
+	</dt>
+	<dd class="imageExportMode notSimplified">
+		<div class="locate"></div>
+		<select></select>
 	</dd>
 
 	<dt class="imageExportOnly pngPatternOnly notSimplified">PNG file names</dt>

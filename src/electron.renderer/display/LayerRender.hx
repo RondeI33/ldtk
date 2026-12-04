@@ -636,31 +636,51 @@ class LayerRender {
 		wrapper.removeChildren();
 	}
 
-	/** A self-contained, layered SVG, with the same renderer used for the PNG. */
-	public function createLevelSvg(p:data.Project, l:data.Level) : Null<String> {
-		var svg = new exporter.GraphicSvg(l.pxWid, l.pxHei, l.identifier);
-		if( p.exportLevelBg ) {
+	/** Render a whole level, independent of automatic export and editor selection. */
+	public function createLevelPixels(p:data.Project, l:data.Level, includeEntities:Bool, includeBg:Bool) : hxd.Pixels {
+		var tex = new h3d.mat.Texture(l.pxWid, l.pxHei, [Target]);
+		try {
+			tex.clear(0,0);
+			if( includeBg ) renderBgToTexture(l,tex);
+			l.iterateLayerInstancesBottomToTop(li->drawToTexture(tex,p,l,li,includeEntities));
+			var pixels = tex.capturePixels();
+			tex.dispose();
+			return pixels;
+		} catch(err:Dynamic) {
+			tex.dispose();
+			throw err;
+		}
+	}
+
+	/** Append the level's raster layers at their final world-relative coordinates. */
+	public function appendLevelSvg(p:data.Project, l:data.Level, svg:exporter.GraphicSvg, includeEntities:Bool, includeBg:Bool, prefix="", x=0, y=0) : Bool {
+		if( includeBg ) {
 			var bg = createBgPng(p, l);
-			if( bg==null ) return null;
-			svg.addImage("background", "Background", bg);
+			if( bg==null ) return false;
+			svg.addImageAt(prefix+"background", "Background", bg, x,y,l.pxWid,l.pxHei);
 		}
 		var failed = false;
 		l.iterateLayerInstancesBottomToTop((li)->{
 			if( failed ) return;
-			// Match composite PNG behavior: collision-only IntGrid data is not a visual layer.
+			// Preserve the composite PNG behavior for collision-only IntGrid layers.
 			if( li.def.type==IntGrid && !li.def.isAutoLayer() ) return;
-			if( li.def.type==Entities && (!p.forkConfig.exportEntities || p.simplifiedExport) ) return;
+			if( li.def.type==Entities && !includeEntities ) return;
 			var tex = new h3d.mat.Texture(l.pxWid, l.pxHei, [Target]);
 			try {
 				tex.clear(0, 0);
-				if( drawToTexture(tex,p,l,li) )
-					svg.addImage("layer-"+li.layerDefUid, li.def.identifier, tex.capturePixels().toPNG());
+				if( drawToTexture(tex,p,l,li,includeEntities) )
+					svg.addImageAt(prefix+"layer-"+li.layerDefUid, li.def.identifier, tex.capturePixels().toPNG(), x,y,l.pxWid,l.pxHei);
 			} catch(_) {
 				failed = true;
 			}
 			tex.dispose();
 		});
-		return failed ? null : svg.finish();
+		return !failed;
+	}
+
+	public function createLevelSvg(p:data.Project, l:data.Level) : Null<String> {
+		var svg = new exporter.GraphicSvg(l.pxWid, l.pxHei, l.identifier);
+		return appendLevelSvg(p,l,svg,p.forkConfig.exportEntities && !p.simplifiedExport,p.exportLevelBg) ? svg.finish() : null;
 	}
 
 
@@ -720,7 +740,7 @@ class LayerRender {
 	}
 
 
-	public function drawToTexture(tex:h3d.mat.Texture, p:data.Project, l:data.Level, li:data.inst.LayerInstance) : Bool {
+	public function drawToTexture(tex:h3d.mat.Texture, p:data.Project, l:data.Level, li:data.inst.LayerInstance, ?includeEntities:Bool) : Bool {
 		switch li.def.type {
 		case IntGrid, Tiles, AutoLayer:
 			if( li.def.isAutoLayer() || li.def.type==Tiles ) {
@@ -736,7 +756,8 @@ class LayerRender {
 				return false;
 
 		case Entities:
-			if( !p.forkConfig.exportEntities || p.simplifiedExport )
+			var enabled = includeEntities!=null ? includeEntities : (p.forkConfig.exportEntities && !p.simplifiedExport);
+			if( !enabled )
 				return false;
 			drawEntitiesToTexture(tex,li);
 			return true;

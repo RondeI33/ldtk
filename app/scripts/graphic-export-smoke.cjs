@@ -1,5 +1,5 @@
 'use strict';
-const {app, nativeImage} = require('electron');
+const {app, nativeImage, ipcMain} = require('electron');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
@@ -116,6 +116,14 @@ async function test(win) {
   assert(!fs.existsSync(svgPath),'SVG should be opt-in');
   await ev('(()=>{const p=projectCompatibilityFixture.editor().project;p.forkConfig.set_exportEntities(true);p.forkConfig.set_exportSvg(true);return true;})()');
   await save();
+  assert(!fs.existsSync(svgPath),'Legacy SVG flag must not generate a file on save');
+  fs.mkdirSync(path.dirname(svgPath),{recursive:true});
+  // Directly invoke the same manual exporter used by the native UI buttons.
+  const manual=async(destination,asSvg,wholeWorld=false,divisor=1)=>{
+    const code='(()=>{const p=projectCompatibilityFixture.editor().project,w=p.worlds[0];__ldtk.classes["exporter.GraphicExport"].write(p,w,'+(wholeWorld?'null':'w.levels[0]')+','+JSON.stringify(destination)+','+asSvg+',p.forkConfig.get_exportEntities(),p.exportLevelBg,'+divisor+');return true;})()';
+    assert.equal(await ev(code),true);
+  };
+  await manual(svgPath,true);
   const image=readPng(pngPath);
   assert.deepEqual(pixel(image,35,35),geo,'Geometry changed');
   const entity=pixel(image,128,135);
@@ -152,14 +160,19 @@ async function test(win) {
   await save();
   assert(!fs.existsSync(layerFile),'Stale entity PNG remained');
   assert.deepEqual(pixel(readPng(pngPath),128,135),empty);
+  assert(fs.readFileSync(svgPath,'utf8').includes('<g id="layer-'+info.entities+'">'),'Save unexpectedly rewrote the manual SVG');
+  await manual(svgPath,true);
   assert(!fs.readFileSync(svgPath,'utf8').includes('<g id="layer-'+info.entities+'">'));
   console.log('PASS: turning Entities off removes stale layer PNG and excludes entities from PNG/SVG');
   // SVG-only export is independent of PNG mode, including with Entities enabled.
   await setPngMode('None');
   assert.equal(await ev("projectCompatibilityFixture.editor().project.forkConfig.set_exportEntities(true)"),true);
+  const beforeSvg=fs.readFileSync(svgPath,'utf8');
   await save();
   assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).imageExportMode,'None');
-  assert(fs.existsSync(svgPath),'SVG-only mode did not generate SVG');
+  assert.equal(fs.readFileSync(svgPath,'utf8'),beforeSvg,'Project save must not overwrite manual SVG');
+  await manual(svgPath,true);
+  assert(fs.existsSync(svgPath),'Manual SVG-only mode did not generate SVG');
   assert(!fs.existsSync(pngPath) && !fs.existsSync(layerFile),'PNG files remained in SVG-only mode');
   const svgOnly=fs.readFileSync(svgPath,'utf8');
   for(const uid of [info.geometry,info.entities]){
@@ -171,5 +184,58 @@ async function test(win) {
     assert.deepEqual(pixel(decoded,...point),uid===info.geometry?geo:entity);
   }
   console.log('PASS: SVG-only export with Entities and geometry, without PNG files');
+
+  // Use real panel buttons, intercept only the system save dialog so CI can select
+  // a filename without human interaction. Change level positions without saving.
+  const beforeProject=fs.readFileSync(file,'utf8');
+  const beforeSidecar=fs.readFileSync(file+'-fork.json','utf8');
+  const bounds=await ev('(()=>{const p=projectCompatibilityFixture.editor().project,w=p.worlds[0];w.worldLayout=__ldtk.enums["ldtk.WorldLayout"].Free;w.levels[0].worldX=-320;w.levels[0].worldY=224;w.levels[1].worldX=480;w.levels[1].worldY=-96;return {a:w.levels[0].uid,b:w.levels[1].uid};})()');
+  let chosen=null, requests=[];
+  ipcMain.removeHandler('saveAsDialog');
+  ipcMain.handle('saveAsDialog',(_event,options)=>{requests.push(options);return chosen;});
+  await ev('(()=>{new __ldtk.classes["ui.modal.panel.EditProject"]();return true;})()');
+  await until('!!document.querySelector(".exportGraphicPng") && !!document.querySelector(".exportGraphicSvg")');
+  const clickExport=async(svg,scope,scale,filename)=>{
+    chosen=filename;
+    const before=requests.length;
+    const code='(()=>{document.querySelector("#graphicExportScope").value='+JSON.stringify(scope)+';document.querySelector("#graphicExportScale").value='+JSON.stringify(String(scale))+';document.querySelector("'+(svg?'.exportGraphicSvg':'.exportGraphicPng')+'").click();return true;})()';
+    await ev(code);
+    for(let i=0;i<500 && !fs.existsSync(filename);i++) await delay(40);
+    assert(fs.existsSync(filename),'Manual button did not write '+filename);
+    assert.equal(requests.length,before+1,'Expected one native file save dialog');
+    assert(requests.at(-1).filters[0].extensions.includes(svg?'svg':'png'),'Incorrect file dialog extension');
+    await until('!__ldtk.classes["ui.modal.Progress"].hasAny()');
+  };
+  const manualLevel=path.join(work,'manual-level.png');
+  await clickExport(false,'level',1,manualLevel);
+  assert.deepEqual(pixel(readPng(manualLevel),128,135),entity);
+  const worldPng=path.join(work,'manual-world.png');
+  await clickExport(false,'world',1,worldPng);
+  const whole=nativeImage.createFromPath(worldPng);
+  assert.deepEqual(whole.getSize(),{width:1440,height:704});
+  assert.deepEqual(pixel(whole,35,355),geo,'World PNG lost first level geometry');
+  assert.deepEqual(pixel(whole,128,455),entity,'World PNG lost first level entity');
+  assert.deepEqual(pixel(whole,992,135),entity,'World PNG lost second level entity');
+  assert.equal(pixel(whole,700,200)[3],0,'Gap between levels should be transparent');
+  const small=path.join(work,'manual-world-half.png');
+  await clickExport(false,'world',2,small);
+  const half=nativeImage.createFromPath(small);
+  assert.deepEqual(half.getSize(),{width:720,height:352});
+  assert.deepEqual(pixel(half,18,178),geo,'Downscaled world lost geometry');
+  assert.deepEqual(pixel(half,64,228),entity,'Downscaled world lost entity');
+  const worldSvg=path.join(work,'manual-world.svg');
+  await clickExport(true,'world',1,worldSvg);
+  const doc=fs.readFileSync(worldSvg,'utf8');
+  assert(doc.includes('viewBox="0 0 1440 704"'));
+  for(const [uid,x,y] of [[bounds.a,0,320],[bounds.b,800,0]]) {
+    assert(doc.includes('<g id="level-'+uid+'">'),'World SVG level missing: '+uid);
+    const group=doc.match(new RegExp('<g id="level-'+uid+'-layer-'+info.entities+'"><title>[^<]*</title><image x="'+x+'" y="'+y+'" width="640" height="384" xlink:href="data:image/png;base64,([^"]+)'));
+    assert(group,'World SVG entity coordinates or layer missing: '+uid);
+    const decoded=nativeImage.createFromBuffer(Buffer.from(group[1],'base64'));
+    assert.deepEqual(pixel(decoded,uid===bounds.a?128:192,135),entity);
+  }
+  assert.equal(fs.readFileSync(file,'utf8'),beforeProject,'Manual export changed the project file');
+  assert.equal(fs.readFileSync(file+'-fork.json','utf8'),beforeSidecar,'Manual export saved the sidecar');
+  console.log('PASS: native PNG/SVG buttons, level/world scope, unsaved offsets, transparent gaps, scaled PNG and grouped SVG');
 }
 require(path.join(root,'assets/main.js'));

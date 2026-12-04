@@ -259,11 +259,8 @@ class ProjectSaver extends dn.Process {
 					? project.getAbsExternalFilesDir()+"/simplified"
 					: project.getAbsExternalFilesDir()+"/png";
 
-				var exportSvg = !project.simplifiedExport && project.forkConfig.exportSvg;
-				var svgDir = project.getAbsExternalFilesDir()+"/svg";
-				if( exportSvg )
-					initDir(svgDir, "svg");
-				if( project.getImageExportMode()!=None || exportSvg ) {
+				// SVG reports are manual-only. Older sidecar flags are preserved but ignored here.
+				if( project.getImageExportMode()!=None ) {
 					logState();
 					var ops = [];
 					var count = 0;
@@ -274,10 +271,8 @@ class ProjectSaver extends dn.Process {
 							NT.removeDir(baseDir);
 						NT.createDirs(baseDir);
 					}
-					else if( project.getImageExportMode()!=None )
-						initDir(baseDir, "png");
 					else
-						NT.removeDir(baseDir);
+						initDir(baseDir, "png");
 
 					// Export level layers
 					var lr = new display.LayerRender();
@@ -406,21 +401,6 @@ class ProjectSaver extends dn.Process {
 
 								}
 
-								if( exportSvg ) {
-									var svg = lr.createLevelSvg(project, level);
-									if( svg==null ) {
-										error(L.t._('Failed to create SVG in level "::id::"', {id:level.identifier}));
-										return;
-									}
-									var fp = dn.FilePath.fromDir(svgDir);
-									fp.fileName = level.identifier;
-									fp.extension = "svg";
-									try NT.writeFileString(fp.full, svg) catch(_) {
-										error(L.t._('Failed to write SVG in level "::id::"', {id:level.identifier}));
-										return;
-									}
-									log('   -> Saved ${fp.fileWithExt}');
-								}
 							}
 						});
 					}

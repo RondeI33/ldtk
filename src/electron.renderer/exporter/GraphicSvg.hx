@@ -14,11 +14,25 @@ class GraphicSvg {
 		content.add('<title>'+StringTools.htmlEscape(title,true)+'</title>\n');
 	}
 
+	public function beginGroup(id:String, title:String) {
+		var safeId = StringTools.htmlEscape(id,true);
+		var safeTitle = StringTools.htmlEscape(title,true);
+		content.add('<g id="$safeId"><title>$safeTitle</title>\n');
+	}
+
+	public function endGroup() {
+		content.add('</g>\n');
+	}
+
 	public function addImage(id:String, title:String, bytes:haxe.io.Bytes) {
+		addImageAt(id, title, bytes, 0, 0, width, height);
+	}
+
+	public function addImageAt(id:String, title:String, bytes:haxe.io.Bytes, x:Int, y:Int, w:Int, h:Int) {
 		var safeId = StringTools.htmlEscape(id,true);
 		var safeTitle = StringTools.htmlEscape(title,true);
 		var png = haxe.crypto.Base64.encode(bytes);
-		content.add('<g id="$safeId"><title>$safeTitle</title><image x="0" y="0" width="$width" height="$height" xlink:href="data:image/png;base64,$png"/></g>\n');
+		content.add('<g id="$safeId"><title>$safeTitle</title><image x="$x" y="$y" width="$w" height="$h" xlink:href="data:image/png;base64,$png"/></g>\n');
 	}
 
 	public function finish() : String {

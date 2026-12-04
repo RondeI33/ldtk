@@ -1,3 +1,18 @@
+# 1.0.50
+
+## Ręczny eksport graficzny leveli i całych światów (PNG / SVG)
+
+- Wejdź w Project settings → Extra files → Graphic export. W Export scope wybierz Current level lub Entire current world, zaznacz opcjonalnie Include Entities in graphic export i kliknij Export as PNG albo Export as SVG. Wybierz miejsce zapisu pliku.
+- Eksport całego świata tworzy jeden obraz wszystkich leveli, zachowując ich układ, współrzędne i kolejność głębokości. PNG ma skalę 100%, 50%, 25% lub 12,5%; SVG zachowuje pełne wymiary i osadzone warstwy.
+- SVG nie generuje się już przy Ctrl+S/Cmd+S, a ręczny eksport działa bez zapisu projektu, również dla niezapisanych zmian. Dotychczasowy automatyczny eksport PNG można wyłączyć przez Automatic PNG export on save → Do not export PNG on save.
+
+### Technical details
+
+- Native manual save dialogs, independent level/world selection, current-project data and optional Entities/backgrounds.
+- Build world SVG by embedding level-sized layers with unique group IDs, without allocating a world-sized GPU texture. Composite world PNG on the CPU, using per-level renders, native dimensions or explicit downsampling, transparent gaps and depth-aware compositing. Guard oversized PNG allocations and offer SVG/smaller scale.
+- Preserve the existing automatic PNG and Super simple export workflows and the LDtk 1.5.3 schema. Ignore the old automatic SVG sidecar flag without deleting older reports.
+- Expand native regression coverage for manual export, world offsets, PNG scaling, optional Entities and no automatic SVG regeneration.
+
 # 1.0.49
 
 ## Globalne ukrywanie i wyświetlanie notatek

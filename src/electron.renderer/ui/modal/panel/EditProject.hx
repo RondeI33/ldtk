@@ -98,7 +98,55 @@ class EditProject extends ui.modal.Panel {
 		);
 		jContent.find(".levelNamePatternEditor").empty().append( levelNamePatternEditor.jEditor );
 
+		if( editor.worldMode )
+			jContent.find("#graphicExportScope").val("world");
 		updateProjectForm();
+	}
+
+	function requestGraphicExport(asSvg:Bool, jForms:js.jquery.JQuery) {
+		if( ui.ProjectSaver.hasAny() || ui.modal.Progress.hasAny() ) {
+			N.warning("A project operation is already running.");
+			return;
+		}
+		var ed = editor;
+		var p = project;
+		var world = ed.curWorld;
+		var entireWorld = jForms.find("#graphicExportScope").val()=="world";
+		var level = entireWorld ? null : ed.curLevel;
+		if( world==null || world.levels.length==0 || !entireWorld && level==null ) {
+			N.error("No level or world to export.");
+			return;
+		}
+		var scale = Std.parseInt(Std.string(jForms.find("#graphicExportScale").val()));
+		var divisor = scale==null ? 1 : scale;
+		var includeEntities = p.forkConfig.exportEntities;
+		var includeBg = p.exportLevelBg;
+		var ext = asSvg ? "svg" : "png";
+		var title = entireWorld ? world.identifier+"_world" : level.identifier;
+		dn.js.ElectronDialogs.saveFileAs(["."+ext], p.filePath.directoryWithSlash+title+"."+ext, (chosen:String)->{
+			if( Editor.ME!=ed || ed.destroyed || ed.project!=p ) return;
+			if( ui.ProjectSaver.hasAny() || ui.modal.Progress.hasAny() ) {
+				N.warning("A project operation is already running.");
+				return;
+			}
+			var destination = StringTools.endsWith(chosen.toLowerCase(),"."+ext) ? chosen : chosen+"."+ext;
+			// Do not write reports into the auto-generated PNG directory: the legacy
+			// exporter is allowed to replace or remove files there on project save.
+			var pathApi:Dynamic = js.Node.require("path");
+			var relative:String = pathApi.relative(pathApi.resolve(p.getAbsExternalFilesDir()+"/png"),pathApi.resolve(destination));
+			if( relative=="" || !StringTools.startsWith(relative,".."+pathApi.sep) && relative!=".." && !pathApi.isAbsolute(relative) ) {
+				N.error("Choose a destination outside the automatic PNG export folder.");
+				return;
+			}
+			ui.modal.Progress.single("Exporting "+ext.toUpperCase()+"...", ()->{
+				try {
+					exporter.GraphicExport.write(p,world,level,destination,asSvg,includeEntities,includeBg,divisor);
+					N.success("Exported "+title,destination);
+				} catch(err:Dynamic) {
+					N.error("Graphic export failed: "+Std.string(err));
+				}
+			}, ()->{});
+		});
 	}
 
 	override function onGlobalEvent(ge:GlobalEvent) {
@@ -268,7 +316,7 @@ class EditProject extends ui.modal.Panel {
 					recommendSaving();
 			},
 			(v)->switch v {
-				case None: L.t._("Don't export any image");
+				case None: L.t._("Do not export PNG on save");
 				case OneImagePerLayer: L.t._("One PNG per layer");
 				case OneImagePerLevel: L.t._("One PNG per level (layers are merged down)");
 				case LayersAndLevels: L.t._("One PNG per layer and one per level.");
@@ -279,8 +327,7 @@ class EditProject extends ui.modal.Panel {
 		pngPatternEditor.jEditor.hide();
 		jForms.find(".imageExportOnly").hide();
 		var hasPng = project.imageExportMode!=None && !project.simplifiedExport;
-		var hasSvg = project.forkConfig.exportSvg && !project.simplifiedExport;
-		if( hasPng || hasSvg )
+		if( hasPng )
 			jForms.find(".imageExportOnly").show();
 		if( !hasPng )
 			jForms.find(".pngPatternOnly").hide();
@@ -299,16 +346,8 @@ class EditProject extends ui.modal.Panel {
 			editor.ge.emit(ProjectSettingsChanged);
 			recommendSaving();
 		});
-		var jSvg = jForms.find("#exportSvg");
-		jSvg.prop("checked", project.forkConfig.exportSvg);
-		jSvg.on("change", _->{
-			project.forkConfig.exportSvg = jSvg.is(":checked");
-			editor.ge.emit(ProjectSettingsChanged);
-			recommendSaving();
-		});
-		var jSvgLocate = jForms.find(".svgExport .locate").empty();
-		if( hasSvg )
-			jSvgLocate.append(JsTools.makeLocateLink(project.getAbsExternalFilesDir()+"/svg", false));
+		jForms.find(".exportGraphicPng").click(_->requestGraphicExport(false,jForms));
+		jForms.find(".exportGraphicSvg").click(_->requestGraphicExport(true,jForms));
 
 		var i = Input.linkToHtmlInput(project.exportLevelBg, jForms.find("#exportLevelBg"));
 		i.linkEvent(ProjectSettingsChanged);

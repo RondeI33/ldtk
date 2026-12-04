@@ -278,13 +278,37 @@ class EditProject extends ui.modal.Panel {
 		var jLocate = jImgExport.find(".locate").empty();
 		pngPatternEditor.jEditor.hide();
 		jForms.find(".imageExportOnly").hide();
-		if( project.imageExportMode!=None && !project.simplifiedExport ) {
+		var hasPng = project.imageExportMode!=None && !project.simplifiedExport;
+		var hasSvg = project.forkConfig.exportSvg && !project.simplifiedExport;
+		if( hasPng || hasSvg )
 			jForms.find(".imageExportOnly").show();
+		if( !hasPng )
+			jForms.find(".pngPatternOnly").hide();
+		if( hasPng ) {
 			jLocate.append( JsTools.makeLocateLink(project.getAbsExternalFilesDir()+"/png", false) );
 
 			pngPatternEditor.jEditor.show();
 			pngPatternEditor.ofString( project.getImageExportFilePattern() );
 		}
+
+		// Checkboxes are sidecar settings, so do not mutate the native project schema.
+		var jEntities = jForms.find("#exportEntities");
+		jEntities.prop("checked", project.forkConfig.exportEntities);
+		jEntities.on("change", _->{
+			project.forkConfig.exportEntities = jEntities.is(":checked");
+			editor.ge.emit(ProjectSettingsChanged);
+			recommendSaving();
+		});
+		var jSvg = jForms.find("#exportSvg");
+		jSvg.prop("checked", project.forkConfig.exportSvg);
+		jSvg.on("change", _->{
+			project.forkConfig.exportSvg = jSvg.is(":checked");
+			editor.ge.emit(ProjectSettingsChanged);
+			recommendSaving();
+		});
+		var jSvgLocate = jForms.find(".svgExport .locate").empty();
+		if( hasSvg )
+			jSvgLocate.append(JsTools.makeLocateLink(project.getAbsExternalFilesDir()+"/svg", false));
 
 		var i = Input.linkToHtmlInput(project.exportLevelBg, jForms.find("#exportLevelBg"));
 		i.linkEvent(ProjectSettingsChanged);

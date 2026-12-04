@@ -1,3 +1,18 @@
+# 1.0.48
+
+## Eksport graficzny leveli z Entities (PNG / SVG)
+
+- PNG: Project settings → Extra files → Export as PNG → One PNG per level (layers are merged down); zaznacz Include Entities in graphic export i zapisz projekt (Ctrl+S / Cmd+S). Pliki znajdziesz w folderze projektu: <nazwa_projektu>/png/.
+- SVG: w Project settings → Extra files zaznacz Export as SVG (one per level) i Include Entities in graphic export; zapisz projekt. Pliki trafiają do <nazwa_projektu>/svg/. SVG zawiera osadzone warstwy PNG, bez zewnętrznych zależności; nie jest w pełni wektorowy.
+- Entities są opcjonalne: ich sprite’y, kształty, kolory oraz nazwy (jeśli włączone w definicji) trafiają do eksportu razem z geometrią. Wyłączenie opcji zachowuje eksport bez Entities; format Super simple export pozostaje bez zmian.
+
+### Technical details
+
+- Extend per-layer and composite PNG rendering using native entity core visuals, fixed export scale, layer order, opacity, offsets and pivots. Exclude interactive overlays and notes.
+- Add an independent, self-contained layered SVG per level; PNG and SVG can be enabled simultaneously or separately. Collision-only IntGrid layers retain their existing non-visual export behavior.
+- Keep export options in the existing fork sidecar, with both options off by default. Keep the upstream LDtk 1.5.3 JSON schema unchanged.
+- Composite PNG applies layer opacity once and includes the actual background image when enabled. Added a native Electron export regression to the Linux release gate.
+
 # 1.0.47
 
 ## Dedicated Notes Mode and studio branding

@@ -129,6 +129,10 @@ jobs:
       - name: Install Node dependencies
         working-directory: app
         run: npm install --no-audit --no-fund
+      - name: Graphic export PNG and SVG native regression (Linux)
+        if: runner.os == 'Linux'
+        working-directory: app
+        run: xvfb-run -a -s "-screen 0 1600x1100x24" node scripts/run-graphic-export-tests.cjs
       - name: World editor notes native regression (Linux)
         if: runner.os == 'Linux'
         working-directory: app

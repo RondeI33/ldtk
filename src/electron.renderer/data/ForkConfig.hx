@@ -19,6 +19,26 @@ class ForkConfig {
 	var sidecarRoot : Dynamic = {};
 	var loadedEntityKeys : Map<String, Bool> = new Map();
 
+	// Reporting settings live in the existing fork sidecar, never the LDtk schema.
+	public var exportEntities(get,set) : Bool;
+	public var exportSvg(get,set) : Bool;
+	inline function get_exportEntities() : Bool return getDyn(getDyn(sidecarRoot,"graphicExport"),"includeEntities")==true;
+	inline function get_exportSvg() : Bool return getDyn(getDyn(sidecarRoot,"graphicExport"),"svg")==true;
+	function set_exportEntities(v:Bool) : Bool {
+		setGraphicExportOption("includeEntities", v);
+		return v;
+	}
+	function set_exportSvg(v:Bool) : Bool {
+		setGraphicExportOption("svg", v);
+		return v;
+	}
+	function setGraphicExportOption(key:String, value:Bool) {
+		var cfg = getDyn(sidecarRoot,"graphicExport");
+		if( !isJsonObject(cfg) ) cfg = {};
+		Reflect.setField(cfg,key,value);
+		Reflect.setField(sidecarRoot,"graphicExport",cfg);
+	}
+
 	public function new(p:Project) {
 		project = p;
 	}

@@ -53,16 +53,33 @@
 		<select></select>
 	</dd>
 
+	<dt class="notSimplified">
+		<label for="exportSvg">Export as SVG (one per level)</label>
+		<info>Save a self-contained SVG for each level on project save. Visual layers are separate embedded PNG images, not converted to vectors. No external image files are required.</info>
+	</dt>
+	<dd class="svgExport notSimplified">
+		<input type="checkbox" name="exportSvg" id="exportSvg"/>
+		<div class="locate"></div>
+	</dd>
+
+	<dt class="imageExportOnly notSimplified">
+		<label for="exportEntities">Include Entities in graphic export</label>
+		<info>Include placed Entities in PNG and SVG images, including their sprites, shapes and configured names. Editor selections, field overlays and notes are excluded.</info>
+	</dt>
+	<dd class="imageExportOnly notSimplified">
+		<input type="checkbox" name="exportEntities" id="exportEntities"/>
+	</dd>
+
 	<dt class="imageExportOnly notSimplified">
 		Also export level backgrounds
-		<info>Enable this to export PNGs that will include the level background color or image.</info>
+		<info>Include the level background color or image in PNG and SVG exports.</info>
 	</dt>
 	<dd class="imageExportOnly notSimplified">
 		<input type="checkbox" name="exportLevelBg" id="exportLevelBg"/>
 	</dd>
 
-	<dt class="imageExportOnly notSimplified">PNG file names</dt>
-	<dd class="imageExportOnly notSimplified">
+	<dt class="imageExportOnly pngPatternOnly notSimplified">PNG file names</dt>
+	<dd class="imageExportOnly pngPatternOnly notSimplified">
 		<div class="pngPatternEditor"></div>
 	</dd>
 

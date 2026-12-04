@@ -107,7 +107,7 @@ class EntityRender extends dn.Process {
 	}
 
 
-	public static function renderCore(?ei:data.inst.EntityInstance, ?ed:data.def.EntityDef, ?ld:data.def.LayerDef) : CoreRender {
+	public static function renderCore(?ei:data.inst.EntityInstance, ?ed:data.def.EntityDef, ?ld:data.def.LayerDef, forExport=false) : CoreRender {
 		if( ei==null && ed==null )
 			throw "Need at least 1 parameter";
 
@@ -123,7 +123,7 @@ class EntityRender extends dn.Process {
 		var pivotX = ei!=null ? ei.pivotX : ed.pivotX;
 		var pivotY = ei!=null ? ei.pivotY : ed.pivotY;
 		var color = ei!=null ? ei.getSmartColor(false) : ed.color;
-		if( ei!=null && previewColors.exists(ei.iid) ) color = previewColors.get(ei.iid);
+		if( !forExport && ei!=null && previewColors.exists(ei.iid) ) color = previewColors.get(ei.iid);
 
 		var wrapper = new h2d.Object();
 
@@ -131,7 +131,7 @@ class EntityRender extends dn.Process {
 		g.x = Std.int( -w*pivotX + (ld!=null ? ld.pxOffsetX : 0) );
 		g.y = Std.int( -h*pivotY + (ld!=null ? ld.pxOffsetY : 0) );
 
-		var zoomScale = 1 / Editor.ME.camera.adjustedZoom;
+		var zoomScale = forExport ? 1.0 : 1 / Editor.ME.camera.adjustedZoom;
 
 		// Render a tile
 		function _renderTile(rect:ldtk.Json.TilesetRect, mode:ldtk.Json.EntityTileRenderMode) {
@@ -299,12 +299,14 @@ class EntityRender extends dn.Process {
 				_renderTile(null, FitInside);
 			}
 
-		// Pivot
-		g.lineStyle(0);
-		g.beginFill(0x0, 0.4);
-		g.drawRect(w*pivotX-1, h*pivotY-1, 3,3);
-		g.beginFill(color, 1);
-		g.drawRect(w*pivotX, h*pivotY, 1,1);
+		// Keep editor-only pivot handles out of report images.
+		if( !forExport ) {
+			g.lineStyle(0);
+			g.beginFill(0x0, 0.4);
+			g.drawRect(w*pivotX-1, h*pivotY-1, 3,3);
+			g.beginFill(color, 1);
+			g.drawRect(w*pivotX, h*pivotY, 1,1);
+		}
 
 		return {
 			wrapper: wrapper,

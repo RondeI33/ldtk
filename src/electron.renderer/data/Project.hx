@@ -164,7 +164,7 @@ class Project {
 						break;
 					else switch l.type {
 						case IntGrid, Tiles, AutoLayer: i++;
-						case Entities: // remember to increment PNG layer index too, if entities are rendered one day
+						case Entities: if( !simplifiedExport && forkConfig.exportEntities ) i++;
 					}
 				dn.Lib.leadingZeros(i,2);
 			}

@@ -604,8 +604,62 @@ class LayerRender {
 
 	public function createBgPng(p:data.Project, l:data.Level) : Null<haxe.io.Bytes> {
 		var tex = new h3d.mat.Texture(l.pxWid, l.pxHei, [Target]);
-		renderBgToTexture(l, tex);
-		return try tex.capturePixels().toPNG() catch(_) null;
+		var bytes = try {
+			renderBgToTexture(l, tex);
+			tex.capturePixels().toPNG();
+		} catch(_) null;
+		tex.dispose();
+		return bytes;
+	}
+
+	/** Native entity visuals without camera-dependent field overlays or selection state. */
+	function drawEntitiesToTexture(tex:h3d.mat.Texture, li:data.inst.LayerInstance) {
+		var wrapper = new h2d.Object();
+		wrapper.alpha = li.def.displayOpacity;
+		for(ei in li.entityInstances) {
+			var core = EntityRender.renderCore(ei, null, li.def, true).wrapper;
+			// renderCore already accounts for the definition offset; add the instance offset.
+			core.x = ei.x + li.pxTotalOffsetX - li.def.pxOffsetX;
+			core.y = ei.y + li.pxTotalOffsetY - li.def.pxOffsetY;
+			wrapper.addChild(core);
+			if( ei.def.showName ) {
+				var label = new h2d.Text(Assets.getRegularFont(), wrapper);
+				label.text = ei.def.identifier;
+				label.textColor = ei.getSmartColor(true);
+				label.filter = FieldInstanceRender.createFilter(label.textColor);
+				label.x = Std.int(ei.x + li.pxTotalOffsetX + ei.width*(0.5-ei.pivotX) - label.textWidth*0.5);
+				label.y = Std.int(ei.y + li.pxTotalOffsetY - ei.height*ei.pivotY - label.textHeight);
+			}
+		}
+		wrapper.drawTo(tex);
+		wrapper.removeChildren();
+	}
+
+	/** A self-contained, layered SVG, with the same renderer used for the PNG. */
+	public function createLevelSvg(p:data.Project, l:data.Level) : Null<String> {
+		var svg = new exporter.GraphicSvg(l.pxWid, l.pxHei, l.identifier);
+		if( p.exportLevelBg ) {
+			var bg = createBgPng(p, l);
+			if( bg==null ) return null;
+			svg.addImage("background", "Background", bg);
+		}
+		var failed = false;
+		l.iterateLayerInstancesBottomToTop((li)->{
+			if( failed ) return;
+			// Match composite PNG behavior: collision-only IntGrid data is not a visual layer.
+			if( li.def.type==IntGrid && !li.def.isAutoLayer() ) return;
+			if( li.def.type==Entities && (!p.forkConfig.exportEntities || p.simplifiedExport) ) return;
+			var tex = new h3d.mat.Texture(l.pxWid, l.pxHei, [Target]);
+			try {
+				tex.clear(0, 0);
+				if( drawToTexture(tex,p,l,li) )
+					svg.addImage("layer-"+li.layerDefUid, li.def.identifier, tex.capturePixels().toPNG());
+			} catch(_) {
+				failed = true;
+			}
+			tex.dispose();
+		});
+		return failed ? null : svg.finish();
 	}
 
 
@@ -649,6 +703,17 @@ class LayerRender {
 				}
 
 			case Entities:
+				if( p.forkConfig.exportEntities && !p.simplifiedExport ) {
+					var tex = new h3d.mat.Texture(l.pxWid, l.pxHei, [Target]);
+					tex.clear(0, 0);
+					drawEntitiesToTexture(tex,li);
+					var pixels = try tex.capturePixels() catch(_) null;
+					out.push({
+						secondarySuffix: null,
+						bytes: pixels==null ? null : pixels.toPNG(),
+						tex: tex,
+					});
+				}
 		}
 		return out;
 	}
@@ -670,7 +735,10 @@ class LayerRender {
 				return false;
 
 		case Entities:
-			return false;
+			if( !p.forkConfig.exportEntities || p.simplifiedExport )
+				return false;
+			drawEntitiesToTexture(tex,li);
+			return true;
 		}
 	}
 

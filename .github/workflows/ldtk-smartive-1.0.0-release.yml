@@ -204,6 +204,7 @@ jobs:
         with:
           name: entity-runtime-${{ needs.prepare.outputs.version }}-${{ matrix.os }}
           path: |
+            app/test-results/graphic-export
             app/test-results/editor-notes
             app/test-results/camera-preview
             app/test-results/project-compatibility

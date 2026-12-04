@@ -5,6 +5,40 @@ const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ldtk-graphic-export-'));
 const file = path.join(work, 'Map.ldtk');
+const report = path.join(root,'test-results','graphic-export');
+fs.mkdirSync(report,{recursive:true});
+function dumpDiagnostics() {
+  const files = [];
+  function walk(dir, relative='') {
+    for(const entry of fs.readdirSync(dir,{withFileTypes:true})) {
+      if(entry.name==='user') continue;
+      const name=path.join(relative,entry.name), full=path.join(dir,entry.name);
+      if(entry.isDirectory()) walk(full,name);
+      else files.push({name,bytes:fs.statSync(full).size});
+    }
+  }
+  walk(work);
+  let project=null;
+  if(fs.existsSync(file)) {
+    const p=JSON.parse(fs.readFileSync(file,'utf8'));
+    project={mode:p.imageExportMode,pattern:p.pngFilePattern,levels:p.levels.map(l=>({identifier:l.identifier,auto:l.useAutoIdentifier,width:l.pxWid,height:l.pxHei}))};
+  }
+  const diagnostics={files,project};
+  console.log('Graphic export diagnostics: '+JSON.stringify(diagnostics));
+  fs.writeFileSync(path.join(report,'diagnostics.json'),JSON.stringify(diagnostics,null,2));
+  fs.cpSync(work,path.join(report,'fixture'),{recursive:true,filter:src=>src!==path.join(work,'user')});
+}
+function readPng(filename) {
+  assert(fs.existsSync(filename),'Missing expected PNG: '+filename);
+  const bytes=fs.readFileSync(filename);
+  assert(bytes.length>24,'PNG is empty: '+filename);
+  assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a','Invalid PNG signature: '+filename);
+  assert.equal(bytes.readUInt32BE(16),640,'Unexpected PNG width: '+filename);
+  assert.equal(bytes.readUInt32BE(20),384,'Unexpected PNG height: '+filename);
+  const image=nativeImage.createFromBuffer(bytes);
+  assert(!image.isEmpty(),'Electron could not decode PNG: '+filename);
+  return image;
+}
 process.chdir(root);
 app.setPath('userData', path.join(work,'user'));
 if (app.setAppPath) app.setAppPath(root); else app.getAppPath = () => root;
@@ -27,6 +61,7 @@ app.on('browser-window-created',(_,win)=>{
     }).catch(error=>{
       clearTimeout(timer);
       console.error(error.stack || error);
+      try {dumpDiagnostics();} catch(err) {console.error('Could not collect diagnostics:',err);}
       app.exit(1);
     });
   });
@@ -55,22 +90,29 @@ async function test(win) {
   for(let i=0;i<tile.length;i+=4){tile[i]=0x20;tile[i+1]=0xdd;tile[i+2]=0x20;tile[i+3]=255;}
   fs.writeFileSync(path.join(work,'atlas.png'),nativeImage.createFromBitmap(tile,{width:16,height:16}).toPNG());
   await call('create',file,false,false);
-  const info=await ev('(()=>{const p=projectCompatibilityFixture.editor().project,E=__ldtk.enums;const ed=p.defs.entities[0];ed.color=0xff2020;ed.fillOpacity=1;ed.hollow=false;ed.showName=false;const td=p.defs.createTilesetDef();td.tileGridSize=16;td.importAtlasImage("atlas.png");if(!td.isAtlasLoaded())throw Error("Fixture atlas not loaded");const layer=p.defs.createLayerDef(E["ldtk.LayerType"].Tiles,"Geometry");layer.gridSize=16;layer.tilesetDefUid=td.uid;p.tidy();const l=p.worlds[0].levels[0];l.getLayerInstance(layer.uid).addGridTile(2,2,0,0,false,false);p.exportLevelBg=true;p.backupOnSave=false;p.imageExportMode=E["ldtk.ImageExportMode"].OneImagePerLevel;return {entities:p.defs.layers.find(d=>d.identifier==="Objects").uid,geometry:layer.uid};})()');
+  const info=await ev('(()=>{const p=projectCompatibilityFixture.editor().project,E=__ldtk.enums;for(let i=0;i<p.worlds[0].levels.length;i++){const level=p.worlds[0].levels[i];level.useAutoIdentifier=false;level.set_identifier(i===0?"Room_A":"Room_B");} const ed=p.defs.entities[0];ed.color=0xff2020;ed.fillOpacity=1;ed.hollow=false;ed.showName=false;const td=p.defs.createTilesetDef();td.tileGridSize=16;td.importAtlasImage("atlas.png");if(!td.isAtlasLoaded())throw Error("Fixture atlas not loaded");const layer=p.defs.createLayerDef(E["ldtk.LayerType"].Tiles,"Geometry");layer.gridSize=16;layer.tilesetDefUid=td.uid;p.tidy();const l=p.worlds[0].levels[0];l.getLayerInstance(layer.uid).addGridTile(2,2,0,0,false,false);p.exportLevelBg=true;p.backupOnSave=false;p.pngFilePattern=null;p.imageExportMode=E["ldtk.ImageExportMode"].OneImagePerLevel;return {level:l.identifier,entities:p.defs.layers.find(d=>d.identifier==="Objects").uid,geometry:layer.uid};})()');
+  assert.equal(info.level,'Room_A','Fixture must use a stable explicit level identifier');
   const pngPath=path.join(work,'Map','png','Room_A.png');
   const svgPath=path.join(work,'Map','svg','Room_A.svg');
   await save();
-  const baseline=nativeImage.createFromPath(pngPath);
+  const projectJson=JSON.parse(fs.readFileSync(file,'utf8'));
+  assert.equal(projectJson.imageExportMode,'OneImagePerLevel','PNG mode did not survive saving');
+  assert.equal(projectJson.levels[0].identifier,'Room_A','Level name changed during save');
+  assert.equal(projectJson.levels[0].useAutoIdentifier,false);
+  const baseline=readPng(pngPath);
   assert.deepEqual(baseline.getSize(),{width:640,height:384});
   const geo=pixel(baseline,35,35), empty=pixel(baseline,128,135);
-  assert(geo[1]>geo[2] && geo[1]>geo[0] && geo[3]===255,'Imported tile missing');
+  assert(geo[1]>geo[2] && geo[1]>geo[0] && geo[3]===255,'Imported tile missing: '+JSON.stringify(geo));
+  console.log('PASS: baseline PNG has correct name, dimensions and tile geometry');
   assert(!fs.existsSync(svgPath),'SVG should be opt-in');
   await ev('(()=>{const p=projectCompatibilityFixture.editor().project;p.forkConfig.set_exportEntities(true);p.forkConfig.set_exportSvg(true);return true;})()');
   await save();
-  const image=nativeImage.createFromPath(pngPath);
+  const image=readPng(pngPath);
   assert.deepEqual(pixel(image,35,35),geo,'Geometry changed');
   const entity=pixel(image,128,135);
   assert.notDeepEqual(entity,empty,'Entity did not reach composite PNG');
   assert(entity[3]===255,'Entity should be opaque');
+  console.log('PASS: entity and geometry in composite PNG');
   const svg=fs.readFileSync(svgPath,'utf8');
   assert(svg.includes('viewBox="0 0 640 384"'));
   for(const uid of [info.geometry,info.entities]){
@@ -81,6 +123,7 @@ async function test(win) {
     const point=uid===info.geometry?[35,35]:[128,135];
     assert.deepEqual(pixel(decoded,...point),uid===info.geometry?geo:entity);
   }
+  console.log('PASS: standalone SVG contains decodable geometry and entity layers');
   const config=JSON.parse(fs.readFileSync(file+'-fork.json','utf8'));
   assert.deepEqual(config.graphicExport,{includeEntities:true,svg:true});
   assert(!fs.readFileSync(file,'utf8').includes('"graphicExport"'));
@@ -88,20 +131,22 @@ async function test(win) {
   await call('beginOpen',file);await until('projectCompatibilityFixture.loadDone');
   assert.equal(await ev('projectCompatibilityFixture.loadError'),null);
   assert(await ev('projectCompatibilityFixture.editor().project.forkConfig.get_exportEntities() && projectCompatibilityFixture.editor().project.forkConfig.get_exportSvg()'));
-  await ev("projectCompatibilityFixture.editor().project.imageExportMode=__ldtk.enums['ldtk.ImageExportMode'].LayersAndLevels");
+  console.log('PASS: export settings persist after reopening');
+  await ev("(()=>{const p=projectCompatibilityFixture.editor().project;p.pngFilePattern=null;p.imageExportMode=__ldtk.enums['ldtk.ImageExportMode'].LayersAndLevels;})()");
   await save();
   const layerFile=path.join(work,'Map','png','Room_A__Objects.png');
   assert(fs.existsSync(layerFile),'Entity layer PNG missing');
-  assert.deepEqual(pixel(nativeImage.createFromPath(layerFile),128,135),entity);
-  assert.deepEqual(pixel(nativeImage.createFromPath(pngPath),128,135),entity);
+  assert.deepEqual(pixel(readPng(layerFile),128,135),entity);
+  assert.deepEqual(pixel(readPng(pngPath),128,135),entity);
   await ev("projectCompatibilityFixture.editor().project.forkConfig.set_exportEntities(false)");
   await save();
   assert(!fs.existsSync(layerFile),'Stale entity PNG remained');
-  assert.deepEqual(pixel(nativeImage.createFromPath(pngPath),128,135),empty);
+  assert.deepEqual(pixel(readPng(pngPath),128,135),empty);
   assert(!fs.readFileSync(svgPath,'utf8').includes('<g id="layer-'+info.entities+'">'));
   // SVG-only export is independent of the PNG mode.
   await ev("projectCompatibilityFixture.editor().project.imageExportMode=__ldtk.enums['ldtk.ImageExportMode'].None");
   await save();
   assert(fs.existsSync(svgPath) && !fs.existsSync(pngPath));
+  console.log('PASS: optional entities, stale PNG cleanup and SVG-only mode');
 }
 require(path.join(root,'assets/main.js'));

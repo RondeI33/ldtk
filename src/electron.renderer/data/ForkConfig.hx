@@ -22,8 +22,8 @@ class ForkConfig {
 	// Reporting settings live in the existing fork sidecar, never the LDtk schema.
 	public var exportEntities(get,set) : Bool;
 	public var exportSvg(get,set) : Bool;
-	inline function get_exportEntities() : Bool return getDyn(getDyn(sidecarRoot,"graphicExport"),"includeEntities")==true;
-	inline function get_exportSvg() : Bool return getDyn(getDyn(sidecarRoot,"graphicExport"),"svg")==true;
+	function get_exportEntities() : Bool return getDyn(getDyn(sidecarRoot,"graphicExport"),"includeEntities")==true;
+	function get_exportSvg() : Bool return getDyn(getDyn(sidecarRoot,"graphicExport"),"svg")==true;
 	function set_exportEntities(v:Bool) : Bool {
 		setGraphicExportOption("includeEntities", v);
 		return v;

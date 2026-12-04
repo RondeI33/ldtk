@@ -1,6 +1,6 @@
 name: Build LDTK-Smartive 1.0.48 from master
 
-# PNG/SVG map reporting with optional Entities; retain all release gates.
+# Retry unpublished 1.0.48 with explicit fixture identifiers and PNG diagnostics; retain all release gates.
 on:
   push:
     branches: [master]

@@ -1,6 +1,6 @@
 name: Build LDTK-Smartive 1.0.48 from master
 
-# Retry unpublished 1.0.48 with explicit fixture identifiers and PNG diagnostics; retain all release gates.
+# Retry unpublished 1.0.48: make renderer IPC enum mutations clone-safe; retain all release gates.
 on:
   push:
     branches: [master]

@@ -71,7 +71,16 @@ function pixel(img,x,y) {
   return Array.from(data.subarray(i,i+4));
 }
 async function test(win) {
-  const ev = async code => win.webContents.executeJavaScript(code,true);
+  const ev = async code => {
+    try {return await win.webContents.executeJavaScript(code,true);}
+    catch(error) {throw Error('Renderer command failed: '+code.slice(0,240)+'\n'+String(error.stack||error));}
+  };
+  // Haxe enum values contain runtime methods and cannot cross Electron's
+  // structured-clone IPC boundary. Mutations must return a plain primitive.
+  const setPngMode=async mode=>{
+    const command='(()=>{const p=projectCompatibilityFixture.editor().project;const value=__ldtk.enums["ldtk.ImageExportMode"]['+JSON.stringify(mode)+'];p.pngFilePattern=null;p.imageExportMode=value;return p.getImageExportMode()===value;})()';
+    assert.equal(await ev(command),true,'Could not set PNG mode: '+mode);
+  };
   async function until(code) {
     for(let i=0;i<500;i++){if(await ev(code))return;await delay(40);}
     throw Error('Timed out: '+code);
@@ -132,21 +141,35 @@ async function test(win) {
   assert.equal(await ev('projectCompatibilityFixture.loadError'),null);
   assert(await ev('projectCompatibilityFixture.editor().project.forkConfig.get_exportEntities() && projectCompatibilityFixture.editor().project.forkConfig.get_exportSvg()'));
   console.log('PASS: export settings persist after reopening');
-  await ev("(()=>{const p=projectCompatibilityFixture.editor().project;p.pngFilePattern=null;p.imageExportMode=__ldtk.enums['ldtk.ImageExportMode'].LayersAndLevels;})()");
+  await setPngMode('LayersAndLevels');
   await save();
   const layerFile=path.join(work,'Map','png','Room_A__Objects.png');
   assert(fs.existsSync(layerFile),'Entity layer PNG missing');
   assert.deepEqual(pixel(readPng(layerFile),128,135),entity);
   assert.deepEqual(pixel(readPng(pngPath),128,135),entity);
-  await ev("projectCompatibilityFixture.editor().project.forkConfig.set_exportEntities(false)");
+  console.log('PASS: entity layer PNG and merged PNG agree');
+  assert.equal(await ev("projectCompatibilityFixture.editor().project.forkConfig.set_exportEntities(false)"),false);
   await save();
   assert(!fs.existsSync(layerFile),'Stale entity PNG remained');
   assert.deepEqual(pixel(readPng(pngPath),128,135),empty);
   assert(!fs.readFileSync(svgPath,'utf8').includes('<g id="layer-'+info.entities+'">'));
-  // SVG-only export is independent of the PNG mode.
-  await ev("projectCompatibilityFixture.editor().project.imageExportMode=__ldtk.enums['ldtk.ImageExportMode'].None");
+  console.log('PASS: turning Entities off removes stale layer PNG and excludes entities from PNG/SVG');
+  // SVG-only export is independent of PNG mode, including with Entities enabled.
+  await setPngMode('None');
+  assert.equal(await ev("projectCompatibilityFixture.editor().project.forkConfig.set_exportEntities(true)"),true);
   await save();
-  assert(fs.existsSync(svgPath) && !fs.existsSync(pngPath));
-  console.log('PASS: optional entities, stale PNG cleanup and SVG-only mode');
+  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).imageExportMode,'None');
+  assert(fs.existsSync(svgPath),'SVG-only mode did not generate SVG');
+  assert(!fs.existsSync(pngPath) && !fs.existsSync(layerFile),'PNG files remained in SVG-only mode');
+  const svgOnly=fs.readFileSync(svgPath,'utf8');
+  for(const uid of [info.geometry,info.entities]){
+    const group=svgOnly.match(new RegExp('<g id="layer-'+uid+'">[\\s\\S]*?data:image/png;base64,([^"]+)'));
+    assert(group,'SVG-only mode missing layer '+uid);
+    const decoded=nativeImage.createFromBuffer(Buffer.from(group[1],'base64'));
+    assert.deepEqual(decoded.getSize(),{width:640,height:384});
+    const point=uid===info.geometry?[35,35]:[128,135];
+    assert.deepEqual(pixel(decoded,...point),uid===info.geometry?geo:entity);
+  }
+  console.log('PASS: SVG-only export with Entities and geometry, without PNG files');
 }
 require(path.join(root,'assets/main.js'));

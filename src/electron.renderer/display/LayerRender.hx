@@ -642,7 +642,7 @@ class LayerRender {
 		try {
 			tex.clear(0,0);
 			if( includeBg ) renderBgToTexture(l,tex);
-			l.iterateLayerInstancesBottomToTop(li->drawToTexture(tex,p,l,li,includeEntities));
+			l.iterateLayerInstancesBottomToTop(li->{ drawToTexture(tex,p,l,li,includeEntities); });
 			var pixels = tex.capturePixels();
 			tex.dispose();
 			return pixels;

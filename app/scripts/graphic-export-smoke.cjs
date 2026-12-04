@@ -195,6 +195,7 @@ async function test(win) {
   ipcMain.handle('saveAsDialog',(_event,options)=>{requests.push(options);return chosen;});
   await ev('(()=>{new __ldtk.classes["ui.modal.panel.EditProject"]();return true;})()');
   await until('!!document.querySelector(".exportGraphicPng") && !!document.querySelector(".exportGraphicSvg")');
+  assert.equal(await ev('document.querySelector("#exportEntities").checked'),true,'Manual panel did not restore entity export setting');
   const clickExport=async(svg,scope,scale,filename)=>{
     chosen=filename;
     const before=requests.length;

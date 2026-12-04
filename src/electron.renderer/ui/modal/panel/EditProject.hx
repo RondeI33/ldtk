@@ -134,7 +134,9 @@ class EditProject extends ui.modal.Panel {
 			// exporter is allowed to replace or remove files there on project save.
 			var pathApi:Dynamic = js.Node.require("path");
 			var relative:String = pathApi.relative(pathApi.resolve(p.getAbsExternalFilesDir()+"/png"),pathApi.resolve(destination));
-			if( relative=="" || !StringTools.startsWith(relative,".."+pathApi.sep) && relative!=".." && !pathApi.isAbsolute(relative) ) {
+			var sep:String = pathApi.sep;
+			var outside = relative==".." || StringTools.startsWith(relative,".."+sep) || pathApi.isAbsolute(relative);
+			if( !outside ) {
 				N.error("Choose a destination outside the automatic PNG export folder.");
 				return;
 			}

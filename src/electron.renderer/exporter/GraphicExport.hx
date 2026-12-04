@@ -14,7 +14,7 @@ class GraphicExport {
 		if( divisor!=1 && divisor!=2 && divisor!=4 && divisor!=8 )
 			throw "Invalid PNG export scale.";
 
-		var levels = level!=null ? [level] : world.levels.copy();
+		var levels : Array<data.Level> = level!=null ? [level] : world.levels.copy();
 		// In the editor, smaller worldDepth values appear in front.
 		levels.sort((a,b)-> a.worldDepth!=b.worldDepth ? b.worldDepth-a.worldDepth : world.levels.indexOf(a)-world.levels.indexOf(b));
 		var left = levels[0].worldX;

@@ -2,8 +2,8 @@
 
 ## Eksport graficzny leveli z Entities (PNG / SVG)
 
-- PNG: Project settings → Extra files → Export as PNG → One PNG per level (layers are merged down); zaznacz Include Entities in graphic export i zapisz projekt (Ctrl+S / Cmd+S). Pliki znajdziesz w folderze projektu: <nazwa_projektu>/png/.
-- SVG: w Project settings → Extra files zaznacz Export as SVG (one per level) i Include Entities in graphic export; zapisz projekt. Pliki trafiają do <nazwa_projektu>/svg/. SVG zawiera osadzone warstwy PNG, bez zewnętrznych zależności; nie jest w pełni wektorowy.
+- PNG: Project settings → Extra files → Export as PNG → One PNG per level (layers are merged down); zaznacz Include Entities in graphic export i zapisz projekt (Ctrl+S / Cmd+S). Pliki znajdziesz w folderze projektu: `nazwa_projektu/png/`.
+- SVG: w Project settings → Extra files zaznacz Export as SVG (one per level) i Include Entities in graphic export; zapisz projekt. Pliki trafiają do `nazwa_projektu/svg/`. SVG zawiera osadzone warstwy PNG, bez zewnętrznych zależności; nie jest w pełni wektorowy.
 - Entities są opcjonalne: ich sprite’y, kształty, kolory oraz nazwy (jeśli włączone w definicji) trafiają do eksportu razem z geometrią. Wyłączenie opcji zachowuje eksport bez Entities; format Super simple export pozostaje bez zmian.
 
 ### Technical details

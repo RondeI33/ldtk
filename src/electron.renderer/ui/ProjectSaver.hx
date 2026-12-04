@@ -351,14 +351,21 @@ class ProjectSaver extends dn.Process {
 											var tex = new h3d.mat.Texture(level.pxWid, level.pxHei, [Target]);
 											tex.clear(0, 0);
 											if( project.exportLevelBg )
-												lr.renderBgToTexture(level, tex);
+												{
+													if( project.simplifiedExport )
+														tex.clear(level.getBgColor());
+													else
+														lr.renderBgToTexture(level, tex);
+												}
 											var wrapper = new h2d.Object();
 											level.iterateLayerInstancesBottomToTop( (li)->{
 												var img = mainLayerImages.get(li.layerDefUid);
 												if( img!=null && img.tex!=null ) {
 													var t = h2d.Tile.fromTexture(img.tex);
 													// Each layer texture already includes its display opacity.
-													new h2d.Bitmap(t, wrapper);
+													var bmp = new h2d.Bitmap(t, wrapper);
+													// Preserve the legacy Super simple export contract.
+													if( project.simplifiedExport ) bmp.alpha = li.def.displayOpacity;
 												}
 											});
 											wrapper.drawTo(tex);
@@ -402,14 +409,14 @@ class ProjectSaver extends dn.Process {
 								if( exportSvg ) {
 									var svg = lr.createLevelSvg(project, level);
 									if( svg==null ) {
-										error('Failed to create SVG in level "${level.identifier}"');
+										error(L.t._('Failed to create SVG in level "::id::"', {id:level.identifier}));
 										return;
 									}
 									var fp = dn.FilePath.fromDir(svgDir);
 									fp.fileName = level.identifier;
 									fp.extension = "svg";
 									try NT.writeFileString(fp.full, svg) catch(_) {
-										error('Failed to write SVG in level "${level.identifier}"');
+										error(L.t._('Failed to write SVG in level "::id::"', {id:level.identifier}));
 										return;
 									}
 									log('   -> Saved ${fp.fileWithExt}');

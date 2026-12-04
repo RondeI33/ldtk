@@ -625,8 +625,9 @@ class LayerRender {
 			if( ei.def.showName ) {
 				var label = new h2d.Text(Assets.getRegularFont(), wrapper);
 				label.text = ei.def.identifier;
-				label.textColor = ei.getSmartColor(true);
-				label.filter = FieldInstanceRender.createFilter(label.textColor);
+				var color = ei.getSmartColor(true);
+				label.textColor = color;
+				label.filter = FieldInstanceRender.createFilter(color);
 				label.x = Std.int(ei.x + li.pxTotalOffsetX + ei.width*(0.5-ei.pivotX) - label.textWidth*0.5);
 				label.y = Std.int(ei.y + li.pxTotalOffsetY - ei.height*ei.pivotY - label.textHeight);
 			}

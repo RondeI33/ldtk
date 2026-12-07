@@ -1170,9 +1170,14 @@ class Editor extends Page {
 				case AutoLayer:
 
 				case Entities:
+					// Resolve hits within this layer only; equal priorities keep the old last-hit behavior.
+					var bestPriority = 0;
 					for(ei in li.entityInstances) {
+						var priority = ei.def.editorSelectionPriority;
+						if( ge!=null && priority<bestPriority ) continue;
 						if( ei.isOver(m.layerX, m.layerY) ) {
 							ge = GenericLevelElement.Entity(li, ei);
+							bestPriority = priority;
 						}
 						else {
 							// Points
@@ -1181,8 +1186,10 @@ class Editor extends Page {
 									continue;
 								for(i in 0...fi.getArrayLength()) {
 									var pt = fi.getPointGrid(i);
-									if( pt!=null && m.cx==pt.cx && m.cy==pt.cy )
+									if( pt!=null && m.cx==pt.cx && m.cy==pt.cy ) {
 										ge = GenericLevelElement.PointField(li, ei, fi, i);
+										bestPriority = priority;
+									}
 								}
 							}
 						}

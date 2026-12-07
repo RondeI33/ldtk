@@ -193,6 +193,14 @@ class EditEntityDefs extends ui.modal.Panel {
 		var i = Input.linkToHtmlInput(curEntity.hollow, jEntityForm.find("input[name=hollow]") );
 		i.linkEvent(EntityDefChanged);
 
+		// Independent editor-only ordering controls (saved with the project sidecar).
+		var i = new form.input.IntInput(jEntityForm.find("#editorDrawPriority"), ()->curEntity.editorDrawPriority, v->curEntity.editorDrawPriority = v==null ? 0 : v);
+		i.setBounds(-1000,1000);
+		i.linkEvent(EntityDefChanged);
+		var i = new form.input.IntInput(jEntityForm.find("#editorSelectionPriority"), ()->curEntity.editorSelectionPriority, v->curEntity.editorSelectionPriority = v==null ? 0 : v);
+		i.setBounds(-1000,1000);
+		i.linkEvent(EntityDefChanged);
+
 		// Tags editor
 		var ted = new ui.TagEditor(
 			curEntity.tags,

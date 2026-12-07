@@ -209,6 +209,52 @@ async function run(win){
  await good();
  pass('Mixed types, single-selection fallback, Delete and level switching clean up the inspector safely');
 
+ // Exercise real compiled editor picking and render order on overlapping types.
+ ({fields}=await setup());
+ await ev(`(()=>{
+  const F=multiFixture,e=F.editor(),a=F.entity(0),b=F.entity(3);
+  b.x=a.x;b.y=a.y;
+  e.ge.emit(__ldtk.enums.GlobalEvent.EntityInstanceChanged(b));
+  F.overlapPick=()=>{
+   const c=__ldtk.classes['misc.Coords'].fromLevelCoords(a.x+8,a.y+8);
+   const hit=e.getGenericLevelElementAt(c,__ldtk.enums['ldtk.LayerType'].Entities,true);
+   return hit==null?null:hit.ei.iid;
+  };
+  F.overlapDraw=()=>e.levelRender.layerRenders.h[a._li.layerDefUid].entityRenders.map(er=>er.ei.iid);
+  F.overlapOrder=()=>a._li.entityInstances.map(ei=>ei.iid);
+  F.priorities=(ad,as,bd,bs)=>{
+   const da=e.project.defs.getEntityDef(a.defUid),db=e.project.defs.getEntityDef(b.defUid);
+   da.editorDrawPriority=ad;da.editorSelectionPriority=as;
+   db.editorDrawPriority=bd;db.editorSelectionPriority=bs;
+   e.ge.emit(__ldtk.enums.GlobalEvent.EntityDefChanged);
+   return true;
+  };
+  return true;
+ })()`);
+ const [overA,,,overB]=await ev('multiFixture.ids');
+ const originalOrder=await ev('multiFixture.overlapOrder()');
+ const nativeDefs=await ev('JSON.stringify(multiFixture.editor().project.toJson().defs.entities)');
+ await until('multiFixture.overlapDraw().length===multiFixture.overlapOrder().length','Overlap layer did not render');
+ assert.equal(await ev('multiFixture.overlapPick()'),overB);
+ assert.deepEqual(await ev('multiFixture.overlapDraw()'),originalOrder);
+ await ev('multiFixture.priorities(-20,30,20,-30)');
+ assert.equal(await ev('multiFixture.overlapPick()'),overA,'Covered entity with higher selection priority must be picked');
+ await until('multiFixture.overlapDraw().indexOf(multiFixture.ids[0])<multiFixture.overlapDraw().indexOf(multiFixture.ids[3])','Expected front entity');
+ await ev('multiFixture.priorities(20,-30,-20,30)');
+ assert.equal(await ev('multiFixture.overlapPick()'),overB);
+ await until('multiFixture.overlapDraw().indexOf(multiFixture.ids[0])>multiFixture.overlapDraw().indexOf(multiFixture.ids[3])','Draw priority change did not invalidate layer');
+ assert.deepEqual(await ev('multiFixture.overlapOrder()'),originalOrder,'Editor ordering mutated authored instance order');
+ assert.equal(await ev('JSON.stringify(multiFixture.editor().project.toJson().defs.entities)'),nativeDefs,'Priorities leaked into standard LDtk JSON');
+ assert.equal(await ev('multiFixture.editor().project.forkConfig.save()'),true);
+ await ev('multiFixture.priorities(0,0,0,0)');
+ assert.equal(await ev('multiFixture.overlapPick()'),overB);
+ await ev('multiFixture.editor().project.forkConfig.load()');
+ assert.deepEqual(await ev(`(()=>{const F=multiFixture,p=F.editor().project;return [0,3].map(i=>{const d=p.defs.getEntityDef(F.entity(i).defUid);return [d.editorDrawPriority,d.editorSelectionPriority]})})()`),[[20,-30],[-20,30]]);
+ await ev('multiFixture.priorities(0,0,0,0)');
+ assert.equal(await ev('multiFixture.editor().project.forkConfig.save()'),true);
+ await until('JSON.stringify(multiFixture.overlapDraw())===JSON.stringify(multiFixture.overlapOrder())','Reset did not restore original stable order');
+ pass('Independent entity draw and pick priorities, stable ties, unchanged LDtk JSON, and fork sidecar round trip');
+
  fs.writeFileSync(path.join(output,'results.json'),JSON.stringify({status:'passed',passed,platform:process.platform,electron:process.versions.electron},null,2));
  console.log('SUCCESS: '+passed.length+' multi-entity scenarios passed');
  clearTimeout(timer);app.exit(0);

@@ -359,7 +359,12 @@ class Definitions {
 	}
 
 	public function duplicateEntityDef(ed:data.def.EntityDef) {
-		return pasteEntityDef( Clipboard.createTemp( CEntityDef, ed.toJson(_project) ), ed );
+		var copy = pasteEntityDef( Clipboard.createTemp( CEntityDef, ed.toJson(_project) ), ed );
+		if( copy!=null ) {
+			copy.editorDrawPriority = ed.editorDrawPriority;
+			copy.editorSelectionPriority = ed.editorSelectionPriority;
+		}
+		return copy;
 	}
 
 	public function pasteEntityDef(c:Clipboard, ?after:data.def.EntityDef) : Null<data.def.EntityDef> {

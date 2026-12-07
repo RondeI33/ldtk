@@ -406,6 +406,8 @@ class ForkConfig {
 		// Clear all sidecar-only runtime state. Legacy embedded autoChildren are intentionally kept
 		// until/unless the sidecar contains an explicit autoChildren entry, allowing one-time migration.
 		for(ed in project.defs.entities) {
+			ed.editorDrawPriority = 0;
+			ed.editorSelectionPriority = 0;
 			ed.autoChainBackRefs = [];
 			ed.appearanceOverrides = [];
 			ed.tileStamps = [];
@@ -464,6 +466,8 @@ class ForkConfig {
 				loadedEntityKeys.set(resolvedKey,true);
 
 				var ed = project.defs.getEntityDef(resolvedUid);
+				ed.editorDrawPriority = M.iclamp(getInt(cfg,"editorDrawPriority",0),-1000,1000);
+				ed.editorSelectionPriority = M.iclamp(getInt(cfg,"editorSelectionPriority",0),-1000,1000);
 
 				if( Reflect.hasField(cfg,"autoChildren") ) {
 					ed.autoChildren = [];
@@ -640,6 +644,11 @@ class ForkConfig {
 			var cfg : Dynamic = getDyn(entities,Std.string(ed.uid));
 			if( !isJsonObject(cfg) )
 				cfg = {};
+			// Store only non-default priorities; preserve all other sidecar metadata.
+			if( ed.editorDrawPriority!=0 ) Reflect.setField(cfg,"editorDrawPriority",ed.editorDrawPriority);
+			else Reflect.deleteField(cfg,"editorDrawPriority");
+			if( ed.editorSelectionPriority!=0 ) Reflect.setField(cfg,"editorSelectionPriority",ed.editorSelectionPriority);
+			else Reflect.deleteField(cfg,"editorSelectionPriority");
 			var fields : Dynamic = getDyn(cfg,"fields");
 			if( !isJsonObject(fields) )
 				fields = {};

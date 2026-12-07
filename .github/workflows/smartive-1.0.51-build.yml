@@ -1,0 +1,24 @@
+name: Build LDTK-Smartive 1.0.51 from master
+
+on:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/smartive-1.0.51-build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: smartive-1.0.51-master-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/master'
+    name: Entity ordering regressions and v1.0.51 installers
+    uses: ./.github/workflows/ldtk-smartive-1.0.0-release.yml
+    with:
+      force_rebuild: false
+      notify_slack: false
+    secrets: inherit

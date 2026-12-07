@@ -528,8 +528,10 @@ class LayerRender {
 
 
 		case Entities:
-			// Entity layer
-			for(ei in li.entityInstances)
+			// Stable back-to-front editor order. Never reorder the authored instance array.
+			var ordered = li.entityInstances.copy();
+			haxe.ds.ArraySort.sort(ordered, (a,b)->Reflect.compare(a.def.editorDrawPriority,b.def.editorDrawPriority));
+			for(ei in ordered)
 				entityRenders.push( new EntityRender(ei, li.def, renderTarget) );
 
 

@@ -1,3 +1,12 @@
+# 1.0.51
+
+## Priorytety wyświetlania i zaznaczania Entities
+
+- Otwórz Project entities, wybierz typ Entity i przejdź do Editor priorities. Draw priority określa kolejność wyświetlania na tej samej warstwie, a Selection priority określa, który obiekt zostanie zaznaczony przy nakładaniu się Entities.
+- Wyższa wartość ma pierwszeństwo (zakres od -1000 do 1000). Aby zaznaczyć zasłonięty obiekt, ustaw jego Selection priority wyżej niż pozostałych, niezależnie od Draw priority. Nie musisz przesuwać obiektów.
+- Oba priorytety domyślnie wynoszą 0; przy równych wartościach zachowana jest dotychczasowa kolejność. Ustawienia są wspólne dla wszystkich instancji danego typu, zapisywane z projektem w pliku .ldtk-fork.json; standard LDtk 1.5.3 oraz kolejność warstw i danych eksportu pozostają bez zmian.
+- Regresja natywnego edytora obejmuje niezależną kolejność rysowania i trafień, remisy, zapis i odczyt sidecar oraz brak zmian w danych LDtk.
+
 # 1.0.50
 
 ## Ręczny eksport graficzny leveli i całych światów (PNG / SVG)

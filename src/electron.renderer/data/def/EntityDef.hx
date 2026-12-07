@@ -47,6 +47,9 @@ class EntityDef {
 
 	public var fieldDefs : Array<data.def.FieldDef> = [];
 	// Fork-only authoring configuration. These are loaded from <project>.ldtk-fork.json.
+	// Independent editor ordering; neither field is written to the LDtk JSON schema.
+	public var editorDrawPriority : Int = 0;
+	public var editorSelectionPriority : Int = 0;
 	public var autoChildren : Array<EntityAutoChildDef> = [];
 	public var autoChainBackRefs : Array<{ chainField:String, backField:String }> = [];
 	public var appearanceOverrides : Array<Dynamic> = [];

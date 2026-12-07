@@ -160,6 +160,17 @@
 			</dd>
 
 
+			<dt>
+				<label>Editor priorities</label>
+				<div class="info">Applies to all instances of this entity type within each Entities layer. Higher numbers win; 0 preserves the original order when priorities are equal. Selection priority is independent of drawing priority. Saved in the project fork sidecar.</div>
+			</dt>
+			<dd>
+				<label for="editorDrawPriority">Draw priority</label>
+				<input type="text" id="editorDrawPriority" class="small" title="Higher values draw in front of lower values on the same layer (-1000 to 1000)."/>
+				<label for="editorSelectionPriority">Selection priority</label>
+				<input type="text" id="editorSelectionPriority" class="small" title="Higher values win when clickable entities overlap, even when drawn behind (-1000 to 1000)."/>
+			</dd>
+
 			<dt class="uiTile">
 				<label>Alt UI icon</label>
 				<div class="info">Alternative icon to represent this entity in the interface panels and lists.\nIf not set, the Editor Visual settings (see above) will be used by default.</div>
